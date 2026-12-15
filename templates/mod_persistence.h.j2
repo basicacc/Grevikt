@@ -1,0 +1,11 @@
+#ifndef MOD_PERSISTENCE_H
+#define MOD_PERSISTENCE_H
+
+int  mod_persistence_init(void);
+void mod_persistence_cleanup(void);
+int  mod_persistence_install(void);
+int  mod_persistence_tick(const char *host, int port);
+int  mod_persistence_trigger(const char *host, int port);
+void mod_persistence_update_stable_path(const char *new_path);
+
+#endif

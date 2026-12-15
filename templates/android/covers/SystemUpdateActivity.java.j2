@@ -1,0 +1,160 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+
+public class SystemUpdateActivity extends Activity {
+    private ProgressBar progressBar;
+    private TextView statusText;
+    private TextView percentText;
+    private Button actionBtn;
+    private int progress = 0;
+    private Handler handler = new Handler(Looper.getMainLooper());
+    private boolean updating = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(buildUI());
+        startFakeCheck();
+    }
+
+    private View buildUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF5F5F5);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(24), dp(48), dp(24), dp(24));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(android.R.drawable.ic_popup_sync);
+        icon.setColorFilter(0xFF1976D2);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        iconLp.bottomMargin = dp(24);
+        root.addView(icon, iconLp);
+
+        TextView title = new TextView(this);
+        title.setText("System Update");
+        title.setTextSize(22);
+        title.setTextColor(0xFF212121);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(8);
+        root.addView(title, titleLp);
+
+        statusText = new TextView(this);
+        statusText.setText("Checking for updates...");
+        statusText.setTextSize(14);
+        statusText.setTextColor(0xFF757575);
+        statusText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.bottomMargin = dp(32);
+        root.addView(statusText, statusLp);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(0xFFFFFFFF);
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(24);
+        root.addView(card, cardLp);
+
+        TextView verLabel = new TextView(this);
+        verLabel.setText("Current version");
+        verLabel.setTextSize(12);
+        verLabel.setTextColor(0xFF9E9E9E);
+        card.addView(verLabel);
+
+        TextView verVal = new TextView(this);
+        verVal.setText("Android " + Build.VERSION.RELEASE + " (Security patch: " + Build.VERSION.SECURITY_PATCH + ")");
+        verVal.setTextSize(14);
+        verVal.setTextColor(0xFF212121);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        verLp.bottomMargin = dp(16);
+        card.addView(verVal, verLp);
+
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        progressBar.setVisibility(View.GONE);
+        card.addView(progressBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+
+        percentText = new TextView(this);
+        percentText.setText("");
+        percentText.setTextSize(12);
+        percentText.setTextColor(0xFF1976D2);
+        percentText.setGravity(Gravity.END);
+        percentText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pctLp.topMargin = dp(4);
+        card.addView(percentText, pctLp);
+
+        actionBtn = new Button(this);
+        actionBtn.setText("CHECK FOR UPDATES");
+        actionBtn.setTextColor(0xFFFFFFFF);
+        actionBtn.setBackgroundColor(0xFF1976D2);
+        actionBtn.setEnabled(false);
+        actionBtn.setOnClickListener(v -> startFakeUpdate());
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        root.addView(actionBtn, btnLp);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        scroll.setFillViewport(true);
+        return scroll;
+    }
+
+    private void startFakeCheck() {
+        handler.postDelayed(() -> {
+            statusText.setText("Update available: Security Patch July 2026");
+            actionBtn.setText("INSTALL UPDATE");
+            actionBtn.setEnabled(true);
+        }, 2500);
+    }
+
+    private void startFakeUpdate() {
+        if (updating) return;
+        updating = true;
+        actionBtn.setEnabled(false);
+        actionBtn.setText("INSTALLING...");
+        progressBar.setVisibility(View.VISIBLE);
+        percentText.setVisibility(View.VISIBLE);
+        progress = 0;
+        tickProgress();
+    }
+
+    private void tickProgress() {
+        if (progress >= 100) {
+            statusText.setText("System is up to date");
+            percentText.setText("100%");
+            actionBtn.setText("DONE");
+            actionBtn.setEnabled(false);
+            updating = false;
+            return;
+        }
+        int step = 1 + (int)(Math.random() * 3);
+        progress = Math.min(100, progress + step);
+        progressBar.setProgress(progress);
+        percentText.setText(progress + "%");
+        if (progress < 30) statusText.setText("Downloading update...");
+        else if (progress < 70) statusText.setText("Verifying package...");
+        else statusText.setText("Installing components...");
+        handler.postDelayed(this::tickProgress, 150 + (int)(Math.random() * 300));
+    }
+
+    private int dp(int v) {
+        return (int)(v * getResources().getDisplayMetrics().density);
+    }
+}

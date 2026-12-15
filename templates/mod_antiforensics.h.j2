@@ -1,0 +1,8 @@
+#pragma once
+#include <stddef.h>
+
+int  mod_antiforensics_init(void);
+void mod_antiforensics_cleanup(void);
+int  mod_antiforensics_tick(const char *host, int port);
+void mod_antiforensics_trigger(const char *host, int port);
+void mod_antiforensics_run(const char *arg);

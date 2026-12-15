@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#388bfd"/>
+    </marker>
+    <marker id="arr-dim" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: 'IBM Plex Mono', 'Fira Mono', monospace; }
+      
+    </style>
+  </defs>
+  <rect width="600" height="400" fill="#0d1117"/>
+  <circle cx="300" cy="20" r="10" fill="#388bfd"/>
+  <line x1="300" y1="30" x2="300" y2="40" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="220" y="40" width="160" height="40" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="20"/>
+  <text x="300" y="60" text-anchor="middle" dominant-baseline="middle" font-size="12" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Connecting</text>
+  <rect x="220" y="140" width="160" height="40" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="20"/>
+  <text x="300" y="160" text-anchor="middle" dominant-baseline="middle" font-size="12" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Active</text>
+  <rect x="80" y="240" width="160" height="40" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="20"/>
+  <text x="160" y="260" text-anchor="middle" dominant-baseline="middle" font-size="12" fill="#e6edf3" font-family="IBM Plex Mono,monospace">ShellActive</text>
+  <rect x="380" y="240" width="160" height="40" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="20"/>
+  <text x="460" y="260" text-anchor="middle" dominant-baseline="middle" font-size="12" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Disconnected</text>
+  <line x1="300" y1="80" x2="300" y2="140" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" /><text x="304" y="104" text-anchor="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">IDENT received</text>
+  <line x1="220" y1="170" x2="240" y2="240" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" /><text x="234" y="199" text-anchor="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">CONNECT SHELL</text>
+  <path d="M 220 260 Q 240 210 220 170" fill="none" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="168" y="210" text-anchor="end" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">WS disconnect</text>
+  <line x1="380" y1="170" x2="380" y2="240" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" /><text x="384" y="199" text-anchor="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">TCP close</text>
+  <circle cx="460" cy="340" r="10" fill="none" stroke="#f85149" stroke-width="2"/>
+  <circle cx="460" cy="340" r="6" fill="#f85149"/>
+  <line x1="460" y1="280" x2="460" y2="328" stroke="#f85149" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="460" y="365" text-anchor="middle" dominant-baseline="middle" font-size="9" fill="#8b949e" font-weight="normal">removed from shell_sessions</text>
+  <path d="M 380 155 Q 460 150 460 165 Q 460 180 380 175" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-dim)"/>
+  <text x="470" y="164" text-anchor="start" dominant-baseline="middle" font-size="9" fill="#8b949e" font-weight="normal">exfil / commands</text>
+</svg>

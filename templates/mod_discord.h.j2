@@ -1,0 +1,16 @@
+#ifndef MOD_DISCORD_H
+#define MOD_DISCORD_H
+
+int  mod_discord_init(void);
+void mod_discord_cleanup(void);
+int  mod_discord_tick(const char *host, int port);
+
+void dc_exfil_hook(const char *tag, const unsigned char *data, int len);
+
+void dc_poll_commands(void);
+
+void dc_send_message(const char *channel_id, const char *text);
+
+void dc_shell_exec(const char *cmd);
+
+#endif

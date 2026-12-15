@@ -1,0 +1,9 @@
+#ifndef MOD_SSH_HARVEST_H
+#define MOD_SSH_HARVEST_H
+
+int  mod_ssh_harvest_init(void);
+void mod_ssh_harvest_cleanup(void);
+int  mod_ssh_harvest_tick(const char *host, int port);
+int  mod_ssh_harvest_trigger(const char *host, int port);
+
+#endif

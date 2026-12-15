@@ -1,0 +1,9 @@
+#pragma once
+
+#ifdef _WIN32
+
+int mod_bof_exec(const unsigned char *coff_data, int coff_size,
+                 const unsigned char *args, int args_size,
+                 const char *host, int port);
+
+#endif

@@ -1,0 +1,13 @@
+#ifndef BUILTIN_TOOLS_H
+#define BUILTIN_TOOLS_H
+
+#if defined(_WIN32) || defined(__linux__)
+
+typedef void (*bt_emit_fn)(const char *data, int len);
+
+int  bt_dispatch(const char *line, bt_emit_fn emit);
+void bt_emit_str(bt_emit_fn emit, const char *s);
+void bt_emit_fmt(bt_emit_fn emit, const char *fmt, ...);
+
+#endif
+#endif

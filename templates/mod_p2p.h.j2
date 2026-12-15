@@ -1,0 +1,18 @@
+#pragma once
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#endif
+
+{% if p2p_listen_port %}
+void p2p_listener_start(void);
+{% endif %}
+{% if p2p_parent_host %}
+int  p2p_child_connect(void);
+{% endif %}

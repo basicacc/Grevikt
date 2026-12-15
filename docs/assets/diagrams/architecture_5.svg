@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="220" viewBox="0 0 600 220">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#388bfd"/>
+    </marker>
+    <marker id="arr-dim" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: 'IBM Plex Mono', 'Fira Mono', monospace; }
+      
+    </style>
+  </defs>
+  <rect width="600" height="220" fill="#0d1117"/>
+  <rect x="60" y="82" width="130" height="36" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="6"/><text x="125" y="100.0" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#e6edf3" font-family="IBM Plex Mono,monospace">User</text>
+  <rect x="220" y="32" width="130" height="36" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="6"/><text x="285" y="50.0" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Campaign</text>
+  <rect x="220" y="132" width="130" height="36" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="6"/><text x="285" y="150.0" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#e6edf3" font-family="IBM Plex Mono,monospace">CampaignMember</text>
+  <rect x="400" y="32" width="130" height="36" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="6"/><text x="465" y="50.0" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Build</text>
+  <rect x="400" y="132" width="130" height="36" fill="#161b22" stroke="#30363d" stroke-width="1.5" rx="6"/><text x="465" y="150.0" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Session</text>
+  <line x1="190" y1="93" x2="220" y2="68" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)"/><text x="205" y="70" text-anchor="middle" font-size="10" fill="#8b949e" font-family="IBM Plex Mono,monospace">has active_campaign_id</text>
+  <line x1="190" y1="107" x2="220" y2="142" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)"/><text x="205" y="114" text-anchor="middle" font-size="10" fill="#8b949e" font-family="IBM Plex Mono,monospace">user_id + role</text>
+  <line x1="350" y1="68" x2="400" y2="59" stroke="#d29922" stroke-width="1.5" marker-end="url(#arr)"/><text x="375" y="53" text-anchor="middle" font-size="10" fill="#8b949e" font-family="IBM Plex Mono,monospace">campaign_id FK</text>
+  <line x1="350" y1="142" x2="400" y2="159" stroke="#d29922" stroke-width="1.5" marker-end="url(#arr)"/><text x="375" y="140" text-anchor="middle" font-size="10" fill="#8b949e" font-family="IBM Plex Mono,monospace">campaign_id FK</text>
+  <text x="300" y="198" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#8b949e" font-weight="normal">Sessions and Builds inherit campaign_id from their creator</text>
+</svg>

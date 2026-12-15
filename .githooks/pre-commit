@@ -1,0 +1,6 @@
+#!/bin/sh
+# Block a commit that adds a secret. The scanner reads the staged content.
+ROOT=$(git rev-parse --show-toplevel)
+PY="$ROOT/venv/bin/python"
+[ -x "$PY" ] || PY=python3
+exec "$PY" "$ROOT/scripts/scan_secrets.py"

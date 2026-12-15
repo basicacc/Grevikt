@@ -1,0 +1,201 @@
+#include "proc_utils.h"
+#include <string.h>
+#include <stdlib.h>
+
+#ifdef _WIN32
+
+#ifndef PROC_THREAD_ATTRIBUTE_PARENT_PROCESS
+#define PROC_THREAD_ATTRIBUTE_PARENT_PROCESS    0x00020000
+#endif
+#ifndef PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY
+#define PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY 0x00020007
+#endif
+#ifndef PROCESS_CREATION_MITIGATION_POLICY_BLOCK_NON_MICROSOFT_BINARIES_ALWAYS_ON
+#define PROCESS_CREATION_MITIGATION_POLICY_BLOCK_NON_MICROSOFT_BINARIES_ALWAYS_ON 0x100000000000ULL
+#endif
+
+typedef BOOL (WINAPI *InitializeProcThreadAttributeList_t)(
+    LPPROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD, PSIZE_T);
+typedef BOOL (WINAPI *UpdateProcThreadAttribute_t)(
+    LPPROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD_PTR, PVOID, SIZE_T, PVOID, PSIZE_T);
+typedef void (WINAPI *DeleteProcThreadAttributeList_t)(
+    LPPROC_THREAD_ATTRIBUTE_LIST);
+
+static InitializeProcThreadAttributeList_t pInitPTAL = NULL;
+static UpdateProcThreadAttribute_t         pUpdatePTA = NULL;
+static DeleteProcThreadAttributeList_t     pDeletePTAL = NULL;
+
+static void _resolve_thread_attr(void) {
+    if (pInitPTAL) return;
+    HMODULE k32 = GetModuleHandleA("kernel32.dll");
+    if (!k32) return;
+    pInitPTAL  = (InitializeProcThreadAttributeList_t)GetProcAddress(k32, "InitializeProcThreadAttributeList");
+    pUpdatePTA = (UpdateProcThreadAttribute_t)GetProcAddress(k32, "UpdateProcThreadAttribute");
+    pDeletePTAL = (DeleteProcThreadAttributeList_t)GetProcAddress(k32, "DeleteProcThreadAttributeList");
+}
+
+int proc_create(const char *exe, char *cmdline, const char *cwd,
+                const proc_opts *opts, proc_result *out) {
+    memset(out, 0, sizeof(*out));
+
+    BOOL use_extended = FALSE;
+    HANDLE parent_handle = NULL;
+    int attr_count = 0;
+
+    _resolve_thread_attr();
+
+    if (opts->ppid && pInitPTAL) {
+        parent_handle = OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_DUP_HANDLE,
+                                    FALSE, opts->ppid);
+        if (parent_handle) attr_count++;
+        use_extended = TRUE;
+    }
+
+    if (opts->block_dlls && pInitPTAL) {
+        attr_count++;
+        use_extended = TRUE;
+    }
+
+    STARTUPINFOEXA siex;
+    STARTUPINFOA *psi;
+    LPPROC_THREAD_ATTRIBUTE_LIST attr_list = NULL;
+
+    memset(&siex, 0, sizeof(siex));
+    siex.StartupInfo.cb = sizeof(siex);
+
+    if (use_extended && pInitPTAL && attr_count > 0) {
+        SIZE_T attr_size = 0;
+        pInitPTAL(NULL, attr_count, 0, &attr_size);
+        attr_list = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(
+            GetProcessHeap(), HEAP_ZERO_MEMORY, attr_size);
+        if (attr_list) {
+            if (!pInitPTAL(attr_list, attr_count, 0, &attr_size)) {
+                HeapFree(GetProcessHeap(), 0, attr_list);
+                attr_list = NULL;
+            }
+        }
+
+        if (attr_list) {
+            if (parent_handle) {
+                pUpdatePTA(attr_list, 0,
+                           PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+                           &parent_handle, sizeof(HANDLE), NULL, NULL);
+            }
+            if (opts->block_dlls) {
+                DWORD64 policy = PROCESS_CREATION_MITIGATION_POLICY_BLOCK_NON_MICROSOFT_BINARIES_ALWAYS_ON;
+                pUpdatePTA(attr_list, 0,
+                           PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+                           &policy, sizeof(policy), NULL, NULL);
+            }
+            siex.lpAttributeList = attr_list;
+        }
+
+        siex.StartupInfo.cb = sizeof(siex);
+        psi = &siex.StartupInfo;
+    } else {
+        siex.StartupInfo.cb = sizeof(STARTUPINFOA);
+        psi = &siex.StartupInfo;
+        use_extended = FALSE;
+    }
+
+    if (opts->hidden) {
+        psi->dwFlags |= STARTF_USESHOWWINDOW;
+        psi->wShowWindow = SW_HIDE;
+    }
+
+    if (opts->stdin_h || opts->stdout_h || opts->stderr_h) {
+        psi->dwFlags |= STARTF_USESTDHANDLES;
+        psi->hStdInput  = opts->stdin_h  ? opts->stdin_h  : GetStdHandle(STD_INPUT_HANDLE);
+        psi->hStdOutput = opts->stdout_h ? opts->stdout_h : GetStdHandle(STD_OUTPUT_HANDLE);
+        psi->hStdError  = opts->stderr_h ? opts->stderr_h : GetStdHandle(STD_ERROR_HANDLE);
+    }
+
+    if (opts->desktop) {
+        psi->lpDesktop = (LPSTR)opts->desktop;
+    }
+
+    DWORD flags = 0;
+    if (opts->hidden)    flags |= CREATE_NO_WINDOW;
+    if (opts->suspended) flags |= CREATE_SUSPENDED;
+    if (use_extended && attr_list) flags |= EXTENDED_STARTUPINFO_PRESENT;
+
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+
+    BOOL ok;
+    if (opts->token) {
+        ok = CreateProcessAsUserA(opts->token, exe, cmdline, NULL, NULL,
+                                  opts->inherit_handles, flags, NULL,
+                                  cwd, psi, &pi);
+    } else {
+        ok = CreateProcessA(exe, cmdline, NULL, NULL,
+                            opts->inherit_handles, flags, NULL,
+                            cwd, psi, &pi);
+    }
+
+    if (attr_list) {
+        pDeletePTAL(attr_list);
+        HeapFree(GetProcessHeap(), 0, attr_list);
+    }
+    if (parent_handle) CloseHandle(parent_handle);
+
+    if (!ok) return -1;
+
+    out->hProcess = pi.hProcess;
+    out->hThread  = pi.hThread;
+    out->pid      = pi.dwProcessId;
+    out->tid      = pi.dwThreadId;
+    return 0;
+}
+
+void proc_result_close(proc_result *r) {
+    if (r->hProcess) { CloseHandle(r->hProcess); r->hProcess = NULL; }
+    if (r->hThread)  { CloseHandle(r->hThread);  r->hThread  = NULL; }
+}
+
+#else /* Linux */
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <signal.h>
+
+int proc_create(const char *exe, char *const argv[], const char *cwd,
+                const proc_opts *opts, proc_result *out) {
+    memset(out, 0, sizeof(*out));
+
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+
+    if (pid == 0) {
+        if (opts && opts->new_session) setsid();
+
+        if (cwd && cwd[0]) chdir(cwd);
+
+        if (opts && opts->uid) setuid(opts->uid);
+        if (opts && opts->gid) setgid(opts->gid);
+
+        if (opts && opts->daemonize) {
+            int devnull = open("/dev/null", 0);
+            if (devnull >= 0) {
+                dup2(devnull, 0);
+                dup2(devnull, 1);
+                dup2(devnull, 2);
+                if (devnull > 2) close(devnull);
+            }
+            signal(SIGHUP, SIG_IGN);
+        }
+
+        if (argv) {
+            execvp(exe, argv);
+        } else {
+            execlp(exe, exe, NULL);
+        }
+        _exit(127);
+    }
+
+    out->pid = pid;
+    return 0;
+}
+
+#endif

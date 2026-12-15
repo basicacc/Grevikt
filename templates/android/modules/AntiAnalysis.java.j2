@@ -1,0 +1,296 @@
+package {{ config.android.package | default('com.android.system.manager') }}.modules;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.hardware.Sensor;
+import android.hardware.SensorManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.provider.CallLog;
+import android.provider.ContactsContract;
+import android.telephony.TelephonyManager;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.net.NetworkInterface;
+import java.util.Collections;
+import java.util.List;
+
+public class AntiAnalysis {
+
+    private static final int THRESHOLD = 5;
+
+    public static int check(Context ctx) {
+        int score = 0;
+        score += checkBuildProps();
+        score += checkFiles();
+        score += checkTelephony(ctx);
+        score += checkSensors(ctx);
+        score += checkBattery(ctx);
+        score += checkNetwork();
+        score += checkDebugger();
+        score += checkFreshDevice(ctx);
+        return score;
+    }
+
+    public static boolean isSuspicious(Context ctx) {
+        return check(ctx) >= THRESHOLD;
+    }
+
+    public static String report(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        int total = 0;
+        int s;
+
+        s = checkBuildProps();
+        if (s > 0) sb.append("build_props=").append(s).append(" ");
+        total += s;
+
+        s = checkFiles();
+        if (s > 0) sb.append("emu_files=").append(s).append(" ");
+        total += s;
+
+        s = checkTelephony(ctx);
+        if (s > 0) sb.append("telephony=").append(s).append(" ");
+        total += s;
+
+        s = checkSensors(ctx);
+        if (s > 0) sb.append("sensors=").append(s).append(" ");
+        total += s;
+
+        s = checkBattery(ctx);
+        if (s > 0) sb.append("battery=").append(s).append(" ");
+        total += s;
+
+        s = checkNetwork();
+        if (s > 0) sb.append("network=").append(s).append(" ");
+        total += s;
+
+        s = checkDebugger();
+        if (s > 0) sb.append("debugger=").append(s).append(" ");
+        total += s;
+
+        s = checkFreshDevice(ctx);
+        if (s > 0) sb.append("fresh=").append(s).append(" ");
+        total += s;
+
+        sb.append(playProtectStatus(ctx));
+        return "score=" + total + "/" + THRESHOLD + " " + sb.toString().trim();
+    }
+
+    /** Google Play Protect state and how the app got installed. */
+    public static String playProtectStatus(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            int verifier = android.provider.Settings.Global.getInt(
+                ctx.getContentResolver(), "package_verifier_enable", -1);
+            int verifyApps = android.provider.Settings.Global.getInt(
+                ctx.getContentResolver(), "verifier_verify_adb_installs", -1);
+            sb.append("playprotect=").append(verifier == 1 ? "on" : verifier == 0 ? "off" : "unknown");
+            sb.append(" adb_verify=").append(verifyApps == 1 ? "on" : verifyApps == 0 ? "off" : "unknown");
+        } catch (Exception e) {
+            sb.append("playprotect=unknown");
+        }
+        try {
+            String installer = ctx.getPackageManager()
+                .getInstallSourceInfo(ctx.getPackageName())
+                .getInstallingPackageName();
+            sb.append(" installer=").append(installer == null ? "unknown" : installer);
+        } catch (Exception e) {
+            sb.append(" installer=unknown");
+        }
+        return " " + sb.toString();
+    }
+
+    private static int checkBuildProps() {
+        int s = 0;
+        String fp = Build.FINGERPRINT.toLowerCase();
+        if (fp.contains("generic") || fp.contains("sdk") || fp.contains("google_sdk")
+            || fp.contains("vbox") || fp.contains("test-keys")) s++;
+
+        String model = Build.MODEL.toLowerCase();
+        if (model.contains("emulator") || model.contains("android sdk")
+            || model.contains("genymotion") || model.contains("google_sdk")
+            || model.contains("droid4x") || model.contains("tiantianvm")) s++;
+
+        String hw = Build.HARDWARE.toLowerCase();
+        if (hw.equals("goldfish") || hw.equals("ranchu") || hw.equals("vbox86")) s++;
+
+        String product = Build.PRODUCT.toLowerCase();
+        if (product.contains("sdk") || product.contains("google_sdk")
+            || product.contains("vbox") || product.contains("emulator")) s++;
+
+        String manufacturer = Build.MANUFACTURER.toLowerCase();
+        if (manufacturer.contains("genymotion") || manufacturer.contains("genymobile")) s++;
+
+        String brand = Build.BRAND.toLowerCase();
+        if (brand.equals("generic") || brand.equals("generic_x86")) s++;
+
+        String board = Build.BOARD.toLowerCase();
+        if (board.isEmpty() || board.equals("unknown")) s++;
+
+        return Math.min(s, 3);
+    }
+
+    private static int checkFiles() {
+        int s = 0;
+        String[] emuFiles = {
+            "/dev/qemu_pipe",
+            "/dev/socket/qemud",
+            "/dev/qemu_trace",
+            "/system/lib/libc_malloc_debug_qemu.so",
+            "/sys/qemu_trace",
+            "/system/bin/qemu-props",
+            "/dev/goldfish_pipe",
+            "/system/lib/libdroid4x.so",
+            "/data/YouWave_id",
+        };
+        for (String f : emuFiles) {
+            if (new File(f).exists()) { s++; break; }
+        }
+
+        String[] fridaFiles = {
+            "/data/local/tmp/frida-server",
+            "/data/local/tmp/re.frida.server",
+        };
+        for (String f : fridaFiles) {
+            if (new File(f).exists()) { s += 2; break; }
+        }
+
+        if (new File("/system/app/Superuser.apk").exists() ||
+            new File("/system/xbin/su").exists() ||
+            new File("/sbin/su").exists()) {
+            // Rooted — not necessarily emulator, but note it
+        }
+
+        return Math.min(s, 3);
+    }
+
+    private static int checkTelephony(Context ctx) {
+        int s = 0;
+        try {
+            TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm != null) {
+                if (tm.getSimState() == TelephonyManager.SIM_STATE_ABSENT) s++;
+
+                String networkOp = tm.getNetworkOperatorName();
+                if (networkOp != null) {
+                    String op = networkOp.toLowerCase();
+                    if (op.equals("android") || op.contains("emulator")) s++;
+                }
+
+                String voicemail = tm.getVoiceMailNumber();
+                if ("15552175049".equals(voicemail)) s++;
+
+                try {
+                    @SuppressWarnings("deprecation")
+                    String imei = tm.getDeviceId();
+                    if (imei != null && (imei.equals("000000000000000")
+                        || imei.equals("012345678912345")
+                        || imei.startsWith("00000"))) s++;
+                } catch (SecurityException ignored) {}
+            }
+        } catch (Exception ignored) {}
+        return Math.min(s, 2);
+    }
+
+    private static int checkSensors(Context ctx) {
+        try {
+            SensorManager sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
+            if (sm == null) return 2;
+
+            List<Sensor> sensors = sm.getSensorList(Sensor.TYPE_ALL);
+            if (sensors.size() < 3) return 2;
+
+            boolean hasAccel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null;
+            boolean hasGyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null;
+            if (!hasAccel && !hasGyro) return 2;
+            if (!hasAccel || !hasGyro) return 1;
+        } catch (Exception ignored) { return 1; }
+        return 0;
+    }
+
+    private static int checkBattery(Context ctx) {
+        try {
+            IntentFilter ifilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            Intent battery = ctx.registerReceiver(null, ifilter);
+            if (battery == null) return 1;
+
+            int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            int temp = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+
+            float pct = (level * 100f) / scale;
+
+            // Emulators often report exactly 50% and charging with 0 temperature
+            if (Math.abs(pct - 50.0f) < 0.1f &&
+                status == BatteryManager.BATTERY_STATUS_CHARGING) return 1;
+
+            if (temp == 0) return 1;
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    private static int checkNetwork() {
+        try {
+            List<NetworkInterface> nets = Collections.list(NetworkInterface.getNetworkInterfaces());
+            for (NetworkInterface ni : nets) {
+                java.util.Enumeration<java.net.InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    String addr = addrs.nextElement().getHostAddress();
+                    if (addr != null && addr.startsWith("10.0.2.")) return 1;
+                }
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    private static int checkDebugger() {
+        int s = 0;
+
+        if (android.os.Debug.isDebuggerConnected()) s += 2;
+
+        try {
+            BufferedReader br = new BufferedReader(new FileReader("/proc/self/status"));
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("TracerPid:")) {
+                    int pid = Integer.parseInt(line.substring(10).trim());
+                    if (pid != 0) s += 2;
+                    break;
+                }
+            }
+            br.close();
+        } catch (Exception ignored) {}
+
+        return Math.min(s, 3);
+    }
+
+    private static int checkFreshDevice(Context ctx) {
+        int s = 0;
+        try {
+            Cursor c = ctx.getContentResolver().query(
+                ContactsContract.Contacts.CONTENT_URI, new String[]{"_id"}, null, null, null);
+            if (c != null) {
+                if (c.getCount() < 3) s++;
+                c.close();
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            Cursor c = ctx.getContentResolver().query(
+                CallLog.Calls.CONTENT_URI, new String[]{"_id"}, null, null, null);
+            if (c != null) {
+                if (c.getCount() == 0) s++;
+                c.close();
+            }
+        } catch (Exception ignored) {}
+
+        return Math.min(s, 2);
+    }
+}

@@ -1,0 +1,9 @@
+#ifndef MOD_SELFDESTRUCT_H
+#define MOD_SELFDESTRUCT_H
+
+int  mod_selfdestruct_init(void);
+void mod_selfdestruct_cleanup(void);
+int  mod_selfdestruct_tick(const char *host, int port);
+void mod_selfdestruct_now(void);
+
+#endif

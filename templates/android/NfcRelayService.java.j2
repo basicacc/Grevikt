@@ -1,0 +1,146 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.nfc.cardemulation.HostApduService;
+import android.os.Bundle;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Card emulation relay.
+ *
+ * The phone answers a reader as an EMV/type-2 card and forwards each APDU to
+ * the operator. Answers come from a cache that the operator fills with
+ * `nfc_answer <apdu-hex>=<response-hex>`; while a command has no entry the
+ * service answers 6A82 (file not found) so readers retry cleanly.
+ */
+public class NfcRelayService extends HostApduService {
+
+    private static final int MAX_LOG = 64;
+
+    private static final Map<String, String> ANSWERS = new HashMap<>();
+    private static final Deque<String> LOG = new ArrayDeque<>();
+    private static volatile boolean enabled = true;
+    private static volatile int served = 0;
+    private static volatile int misses = 0;
+    private static volatile String lastAid = "";
+
+    public static void setEnabled(boolean on) {
+        enabled = on;
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
+    /** `apdu=answer`, both hex. Overrides an earlier answer for the same APDU. */
+    public static String addAnswer(String spec) {
+        if (spec == null) return "err=empty";
+        String s = spec.trim();
+        int eq = s.indexOf('=');
+        if (eq <= 0) return "err=syntax_use_hexapdu_equals_hexresp";
+        String apdu = normalize(s.substring(0, eq));
+        String resp = normalize(s.substring(eq + 1));
+        if (apdu.isEmpty() || resp.isEmpty()) return "err=empty_side";
+        synchronized (ANSWERS) {
+            ANSWERS.put(apdu, resp);
+            return "added=" + apdu + " answers=" + ANSWERS.size();
+        }
+    }
+
+    public static String clearAnswers() {
+        synchronized (ANSWERS) {
+            ANSWERS.clear();
+        }
+        return "cleared";
+    }
+
+    public static String dumpLog() {
+        StringBuilder sb = new StringBuilder();
+        synchronized (LOG) {
+            for (String line : LOG) sb.append(line).append(" | ");
+            sb.append("count=").append(LOG.size());
+        }
+        return sb.toString();
+    }
+
+    public static String clearLog() {
+        synchronized (LOG) {
+            LOG.clear();
+        }
+        return "log_cleared";
+    }
+
+    public static String status() {
+        return "enabled=" + enabled + " served=" + served + " misses=" + misses
+            + " answers=" + ANSWERS.size() + " last_aid=" + lastAid;
+    }
+
+    private static String normalize(String hex) {
+        String h = hex.replaceAll("[^0-9A-Fa-f]", "").toUpperCase();
+        // Drop a trailing "9000" only when the operator wrote an APDU with it.
+        return h;
+    }
+
+    private static byte[] fromHex(String hex) {
+        int len = hex.length() / 2;
+        byte[] out = new byte[len];
+        for (int i = 0; i < len; i++) {
+            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+
+    private static String toHex(byte[] data) {
+        StringBuilder sb = new StringBuilder(data.length * 2);
+        for (byte b : data) sb.append(String.format("%02X", b));
+        return sb.toString();
+    }
+
+    private void log(String apdu, String answer) {
+        synchronized (LOG) {
+            if (LOG.size() >= MAX_LOG) LOG.removeLast();
+            LOG.addFirst(apdu + ">" + answer);
+        }
+    }
+
+    @Override
+    public byte[] processCommandApdu(byte[] commandApdu, Bundle extras) {
+        String apdu = toHex(commandApdu);
+        String answer;
+        if (!enabled) {
+            answer = "6A82";
+        } else {
+            synchronized (ANSWERS) {
+                answer = ANSWERS.get(apdu);
+            }
+            if (answer == null) {
+                misses++;
+                answer = "6A82";
+            } else {
+                served++;
+            }
+        }
+        log(apdu, answer);
+        try {
+            android.util.Log.d("NfcRelay", "apdu=" + apdu + " answer=" + answer);
+        } catch (Exception ignored) {}
+        NfcBeacon.broadcast("NFCAPDU " + apdu + " > " + answer);
+        return fromHex(answer);
+    }
+
+    @Override
+    public void onDeactivated(int reason) {
+        NfcBeacon.broadcast("NFCOFF " + (reason == DEACTIVATION_LINK_LOSS ? "link_loss" : "deselected"));
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        NfcBeacon.broadcast("NFCRDY " + status());
+    }
+}

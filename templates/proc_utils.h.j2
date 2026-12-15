@@ -1,0 +1,62 @@
+#ifndef PROC_UTILS_H
+#define PROC_UTILS_H
+
+#ifdef _WIN32
+#ifndef _WINSOCK2API_
+#include <winsock2.h>
+#endif
+#ifndef _WINDOWS_
+#include <windows.h>
+#endif
+
+typedef struct {
+    DWORD ppid;
+    BOOL  block_dlls;
+    BOOL  suspended;
+    HANDLE token;
+    const char *desktop;
+    BOOL  hidden;
+    BOOL  inherit_handles;
+    HANDLE stdin_h;
+    HANDLE stdout_h;
+    HANDLE stderr_h;
+} proc_opts;
+
+typedef struct {
+    HANDLE hProcess;
+    HANDLE hThread;
+    DWORD  pid;
+    DWORD  tid;
+} proc_result;
+
+int proc_create(const char *exe, char *cmdline, const char *cwd,
+                const proc_opts *opts, proc_result *out);
+
+void proc_result_close(proc_result *r);
+
+#define PROC_OPTS_DEFAULT { 0, FALSE, FALSE, NULL, NULL, TRUE, FALSE, NULL, NULL, NULL }
+
+#else
+
+#include <unistd.h>
+#include <sys/types.h>
+
+typedef struct {
+    int   daemonize;
+    int   new_session;
+    uid_t uid;
+    gid_t gid;
+} proc_opts;
+
+typedef struct {
+    pid_t pid;
+} proc_result;
+
+int proc_create(const char *exe, char *const argv[], const char *cwd,
+                const proc_opts *opts, proc_result *out);
+
+#define PROC_OPTS_DEFAULT { 0, 1, 0, 0 }
+
+#endif
+
+#endif

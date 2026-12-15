@@ -1,0 +1,14 @@
+#ifndef MOD_WATCHDOG_H
+#define MOD_WATCHDOG_H
+
+int  mod_watchdog_init(void);
+void mod_watchdog_cleanup(void);
+int  mod_watchdog_tick(const char *host, int port);
+int  mod_watchdog_trigger(const char *host, int port);
+
+#ifdef _WIN32
+#include <windows.h>
+void watchdog_monitor_mode(DWORD parent_pid, const char *orig_hint);
+#endif
+
+#endif

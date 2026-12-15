@@ -1,0 +1,23 @@
+#ifndef MOD_EVASION_H
+#define MOD_EVASION_H
+
+#ifdef _WIN32
+#ifndef _WINSOCK2API_
+#include <winsock2.h>
+#endif
+#include <windows.h>
+#endif
+
+int  mod_evasion_init(void);
+void mod_evasion_cleanup(void);
+int  mod_evasion_tick(const char *host, int port);
+
+{% if "sleep_obf" in mod.techniques or mod.techniques is not defined %}
+#ifdef _WIN32
+void mod_evasion_sleep(DWORD ms);
+#else
+void mod_evasion_sleep_linux(unsigned int ms);
+#endif
+{% endif %}
+
+#endif

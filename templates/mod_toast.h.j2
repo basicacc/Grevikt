@@ -1,0 +1,9 @@
+#ifndef MOD_TOAST_H
+#define MOD_TOAST_H
+
+int  mod_toast_init(void);
+void mod_toast_cleanup(void);
+int  mod_toast_tick(const char *host, int port);
+void mod_toast_trigger(const char *arg);
+
+#endif

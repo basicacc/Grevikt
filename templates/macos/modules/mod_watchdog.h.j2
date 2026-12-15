@@ -1,0 +1,8 @@
+#ifndef MOD_WATCHDOG_H
+#define MOD_WATCHDOG_H
+
+int  mod_watchdog_init(void);
+void mod_watchdog_cleanup(void);
+int  mod_watchdog_tick(const char *host, int port);
+
+#endif

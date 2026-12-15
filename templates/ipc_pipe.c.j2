@@ -1,0 +1,330 @@
+#include "ipc_pipe.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
+#include <sys/time.h>
+#include <sys/select.h>
+#endif
+
+static void _ipc_xor(unsigned char *buf, int len, const ipc_pipe_opts *opts) {
+    if (!opts || !opts->xor_encrypt || opts->xor_key_len <= 0) return;
+    for (int i = 0; i < len; i++)
+        buf[i] ^= opts->xor_key[i % opts->xor_key_len];
+}
+
+#ifdef _WIN32
+
+void ipc_pipe_gen_name(char *out, int out_len) {
+    LARGE_INTEGER pc;
+    QueryPerformanceCounter(&pc);
+    unsigned int seed = (unsigned int)(pc.QuadPart ^ GetCurrentProcessId());
+    unsigned int r1 = seed * 1103515245 + 12345;
+    unsigned int r2 = r1 * 1103515245 + 12345;
+    snprintf(out, out_len, "\\\\.\\pipe\\msupdate_%08x%08x", r1, r2);
+}
+
+int ipc_pipe_create(ipc_pipe_t *p, const char *name, const ipc_pipe_opts *opts) {
+    (void)opts;
+    memset(p, 0, sizeof(*p));
+    p->is_server = 1;
+
+    if (!name || !name[0]) {
+        ipc_pipe_gen_name(p->name, sizeof(p->name));
+    } else {
+        strncpy(p->name, name, sizeof(p->name) - 1);
+    }
+
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = FALSE;
+
+    /* DACL = NULL → default security; accessible by same-user processes */
+    p->hPipe = CreateNamedPipeA(
+        p->name,
+        PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+        PIPE_UNLIMITED_INSTANCES,
+        65536, 65536,
+        0,
+        &sa);
+
+    return (p->hPipe != INVALID_HANDLE_VALUE) ? 0 : -1;
+}
+
+int ipc_pipe_accept(ipc_pipe_t *p) {
+    if (!p->is_server || p->hPipe == INVALID_HANDLE_VALUE) return -1;
+
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof(ov));
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (!ov.hEvent) return -1;
+
+    BOOL ok = ConnectNamedPipe(p->hPipe, &ov);
+    if (!ok) {
+        DWORD err = GetLastError();
+        if (err == ERROR_IO_PENDING) {
+            WaitForSingleObject(ov.hEvent, 30000);
+            DWORD bytes;
+            ok = GetOverlappedResult(p->hPipe, &ov, &bytes, FALSE);
+        } else if (err == ERROR_PIPE_CONNECTED) {
+            ok = TRUE;
+        }
+    }
+
+    CloseHandle(ov.hEvent);
+    return ok ? 0 : -1;
+}
+
+int ipc_pipe_connect(ipc_pipe_t *p, const char *name, const ipc_pipe_opts *opts) {
+    (void)opts;
+    memset(p, 0, sizeof(*p));
+    p->is_server = 0;
+    strncpy(p->name, name, sizeof(p->name) - 1);
+
+    for (int tries = 0; tries < 5; tries++) {
+        p->hPipe = CreateFileA(name, GENERIC_READ | GENERIC_WRITE,
+                               0, NULL, OPEN_EXISTING,
+                               FILE_FLAG_OVERLAPPED, NULL);
+        if (p->hPipe != INVALID_HANDLE_VALUE) break;
+        if (GetLastError() != ERROR_PIPE_BUSY) {
+            Sleep(200);
+            continue;
+        }
+        WaitNamedPipeA(name, 5000);
+    }
+    if (p->hPipe == INVALID_HANDLE_VALUE) return -1;
+
+    DWORD mode = PIPE_READMODE_MESSAGE;
+    SetNamedPipeHandleState(p->hPipe, &mode, NULL, NULL);
+    return 0;
+}
+
+int ipc_pipe_read(ipc_pipe_t *p, void *buf, int buf_len, const ipc_pipe_opts *opts) {
+    if (p->hPipe == INVALID_HANDLE_VALUE) return -1;
+
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof(ov));
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (!ov.hEvent) return -1;
+
+    DWORD rd = 0;
+    BOOL ok = ReadFile(p->hPipe, buf, (DWORD)buf_len, &rd, &ov);
+    if (!ok) {
+        DWORD err = GetLastError();
+        if (err == ERROR_IO_PENDING) {
+            if (WaitForSingleObject(ov.hEvent, 30000) == WAIT_OBJECT_0)
+                GetOverlappedResult(p->hPipe, &ov, &rd, FALSE);
+        } else if (err != ERROR_MORE_DATA) {
+            CloseHandle(ov.hEvent);
+            return -1;
+        } else {
+            GetOverlappedResult(p->hPipe, &ov, &rd, FALSE);
+        }
+    }
+
+    CloseHandle(ov.hEvent);
+    if (rd > 0) _ipc_xor((unsigned char *)buf, (int)rd, opts);
+    return (int)rd;
+}
+
+int ipc_pipe_write(ipc_pipe_t *p, const void *data, int data_len, const ipc_pipe_opts *opts) {
+    if (p->hPipe == INVALID_HANDLE_VALUE || data_len <= 0) return -1;
+
+    unsigned char *tmp = (unsigned char *)malloc(data_len);
+    if (!tmp) return -1;
+    memcpy(tmp, data, data_len);
+    _ipc_xor(tmp, data_len, opts);
+
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof(ov));
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (!ov.hEvent) { free(tmp); return -1; }
+
+    DWORD wr = 0;
+    BOOL ok = WriteFile(p->hPipe, tmp, (DWORD)data_len, &wr, &ov);
+    if (!ok && GetLastError() == ERROR_IO_PENDING) {
+        WaitForSingleObject(ov.hEvent, 30000);
+        GetOverlappedResult(p->hPipe, &ov, &wr, FALSE);
+    }
+
+    CloseHandle(ov.hEvent);
+    free(tmp);
+    return (int)wr;
+}
+
+void ipc_pipe_close(ipc_pipe_t *p) {
+    if (p->hPipe != INVALID_HANDLE_VALUE) {
+        if (p->is_server) {
+            FlushFileBuffers(p->hPipe);
+            DisconnectNamedPipe(p->hPipe);
+        }
+        CloseHandle(p->hPipe);
+        p->hPipe = INVALID_HANDLE_VALUE;
+    }
+}
+
+#else /* Linux — Unix domain sockets */
+
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <time.h>
+
+void ipc_pipe_gen_name(char *out, int out_len) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    unsigned int seed = (unsigned int)(ts.tv_nsec ^ getpid());
+    unsigned int r1 = seed * 1103515245 + 12345;
+    unsigned int r2 = r1 * 1103515245 + 12345;
+    snprintf(out, out_len, "/tmp/.X11-unix/.x%08x%08x", r1, r2);
+}
+
+int ipc_pipe_create(ipc_pipe_t *p, const char *name, const ipc_pipe_opts *opts) {
+    (void)opts;
+    memset(p, 0, sizeof(*p));
+    p->fd = -1;
+    p->is_server = 1;
+
+    if (!name || !name[0]) {
+        ipc_pipe_gen_name(p->path, sizeof(p->path));
+    } else {
+        strncpy(p->path, name, sizeof(p->path) - 1);
+    }
+
+    unlink(p->path);
+
+    p->listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (p->listen_fd < 0) return -1;
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, p->path, sizeof(addr.sun_path) - 1);
+
+    if (bind(p->listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(p->listen_fd);
+        p->listen_fd = -1;
+        return -1;
+    }
+
+    if (listen(p->listen_fd, 1) < 0) {
+        close(p->listen_fd);
+        unlink(p->path);
+        p->listen_fd = -1;
+        return -1;
+    }
+
+    return 0;
+}
+
+int ipc_pipe_accept(ipc_pipe_t *p) {
+    if (!p->is_server || p->listen_fd < 0) return -1;
+
+    struct timeval tv = { 30, 0 };
+    setsockopt(p->listen_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+    p->fd = accept(p->listen_fd, NULL, NULL);
+    return (p->fd >= 0) ? 0 : -1;
+}
+
+int ipc_pipe_connect(ipc_pipe_t *p, const char *name, const ipc_pipe_opts *opts) {
+    (void)opts;
+    memset(p, 0, sizeof(*p));
+    p->is_server = 0;
+    p->listen_fd = -1;
+    strncpy(p->path, name, sizeof(p->path) - 1);
+
+    for (int tries = 0; tries < 5; tries++) {
+        p->fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (p->fd < 0) return -1;
+
+        struct sockaddr_un addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        strncpy(addr.sun_path, name, sizeof(addr.sun_path) - 1);
+
+        if (connect(p->fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
+            return 0;
+
+        close(p->fd);
+        p->fd = -1;
+        usleep(200000);
+    }
+    return -1;
+}
+
+int ipc_pipe_read(ipc_pipe_t *p, void *buf, int buf_len, const ipc_pipe_opts *opts) {
+    if (p->fd < 0) return -1;
+
+    /* Length-prefixed framing: 4-byte big-endian length header */
+    unsigned char hdr[4];
+    int got = 0;
+    while (got < 4) {
+        int n = (int)recv(p->fd, hdr + got, 4 - got, 0);
+        if (n <= 0) return -1;
+        got += n;
+    }
+    int msg_len = (hdr[0] << 24) | (hdr[1] << 16) | (hdr[2] << 8) | hdr[3];
+    if (msg_len <= 0 || msg_len > buf_len) return -1;
+
+    got = 0;
+    while (got < msg_len) {
+        int n = (int)recv(p->fd, (char *)buf + got, msg_len - got, 0);
+        if (n <= 0) return -1;
+        got += n;
+    }
+
+    _ipc_xor((unsigned char *)buf, msg_len, opts);
+    return msg_len;
+}
+
+int ipc_pipe_write(ipc_pipe_t *p, const void *data, int data_len, const ipc_pipe_opts *opts) {
+    if (p->fd < 0 || data_len <= 0) return -1;
+
+    unsigned char *tmp = (unsigned char *)malloc(data_len);
+    if (!tmp) return -1;
+    memcpy(tmp, data, data_len);
+    _ipc_xor(tmp, data_len, opts);
+
+    unsigned char hdr[4];
+    hdr[0] = (data_len >> 24) & 0xff;
+    hdr[1] = (data_len >> 16) & 0xff;
+    hdr[2] = (data_len >> 8) & 0xff;
+    hdr[3] = data_len & 0xff;
+
+    int sent = 0;
+    while (sent < 4) {
+        int n = (int)send(p->fd, (const char *)hdr + sent, 4 - sent, 0);
+        if (n <= 0) { free(tmp); return -1; }
+        sent += n;
+    }
+
+    sent = 0;
+    while (sent < data_len) {
+        int n = (int)send(p->fd, (const char *)tmp + sent, data_len - sent, 0);
+        if (n <= 0) { free(tmp); return -1; }
+        sent += n;
+    }
+
+    free(tmp);
+    return data_len;
+}
+
+void ipc_pipe_close(ipc_pipe_t *p) {
+    if (p->fd >= 0) {
+        close(p->fd);
+        p->fd = -1;
+    }
+    if (p->listen_fd >= 0) {
+        close(p->listen_fd);
+        p->listen_fd = -1;
+    }
+    if (p->is_server && p->path[0]) {
+        unlink(p->path);
+        p->path[0] = '\0';
+    }
+}
+
+#endif

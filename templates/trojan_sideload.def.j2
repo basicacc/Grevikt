@@ -1,0 +1,5 @@
+LIBRARY {{ proxy_dll_name }}
+EXPORTS
+{% for func in proxy_exports %}
+{{ func }}
+{% endfor %}

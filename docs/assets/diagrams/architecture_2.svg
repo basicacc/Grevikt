@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="490" viewBox="0 0 780 490">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#388bfd"/>
+    </marker>
+    <marker id="arr-dim" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: 'IBM Plex Mono', 'Fira Mono', monospace; }
+      
+    </style>
+  </defs>
+  <rect width="780" height="490" fill="#0d1117"/>
+  <text x="390" y="22" text-anchor="middle" font-size="13" fill="#e6edf3" font-weight="bold" font-family="IBM Plex Mono,monospace">Session Connect — TCP Exfil</text>
+  <rect x="39" y="36" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="90" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Implant</text>
+  <rect x="159" y="36" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="210" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Gate (Go)</text>
+  <rect x="279" y="36" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="330" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">listeners.py</text>
+  <rect x="399" y="36" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="450" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">state.py</text>
+  <rect x="519" y="36" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="570" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">database.py</text>
+  <rect x="639" y="36" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="690" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/ws/live</text>
+  <line x1="90" y1="68" x2="90" y2="448" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="210" y1="68" x2="210" y2="448" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="330" y1="68" x2="330" y2="448" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="450" y1="68" x2="450" y2="448" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="570" y1="68" x2="570" y2="448" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="690" y1="68" x2="690" y2="448" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <rect x="206" y="87" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="90" y1="95" x2="204" y2="95" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="150" y="88" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">TCP connect, GATE magic + token</text>
+  <rect x="326" y="122" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="210" y1="130" x2="324" y2="130" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="270" y="123" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">forward with X-Gate-Token header</text>
+  <path d="M 330 155 Q 380 155 380 165 Q 380 175 336 175" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)"/>
+  <text x="384" y="165" text-anchor="start" dominant-baseline="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">validate gate token</text>
+  <rect x="326" y="192" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="90" y1="200" x2="324" y2="200" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="210" y="193" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">4-byte AES key fingerprint</text>
+  <path d="M 330 225 Q 380 225 380 235 Q 380 245 336 245" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)"/>
+  <text x="384" y="235" text-anchor="start" dominant-baseline="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">look up transport_keys[fingerprint]</text>
+  <rect x="326" y="262" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="90" y1="270" x2="324" y2="270" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="210" y="263" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">32-byte nonces → AES-CTR established</text>
+  <rect x="326" y="297" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="90" y1="305" x2="324" y2="305" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="210" y="298" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace"><<<IDENT:N>>> hostname / user / os_type</text>
+  <rect x="446" y="332" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="330" y1="340" x2="444" y2="340" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="390" y="333" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">shell_sessions[session_id] = ExfilSession(...)</text>
+  <rect x="566" y="367" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="330" y1="375" x2="564" y2="375" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="450" y="368" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">upsert_session(...)</text>
+  <rect x="686" y="402" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="330" y1="410" x2="684" y2="410" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="510" y="403" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">broadcast_live({type:"session_new",...})</text>
+  <rect x="39" y="448" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="90" y="464.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Implant</text>
+  <rect x="159" y="448" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="210" y="464.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Gate (Go)</text>
+  <rect x="279" y="448" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="330" y="464.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">listeners.py</text>
+  <rect x="399" y="448" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="450" y="464.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">state.py</text>
+  <rect x="519" y="448" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="570" y="464.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">database.py</text>
+  <rect x="639" y="448" width="102" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="690" y="464.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/ws/live</text>
+</svg>

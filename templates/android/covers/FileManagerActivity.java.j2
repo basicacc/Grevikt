@@ -1,0 +1,209 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+public class FileManagerActivity extends Activity {
+    private LinearLayout fileList;
+    private TextView pathText;
+    private TextView countText;
+    private File currentDir;
+    private SimpleDateFormat sdf = new SimpleDateFormat("MMM dd, yyyy", Locale.US);
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(buildUI());
+        currentDir = Environment.getExternalStorageDirectory();
+        if (!currentDir.canRead()) currentDir = getFilesDir();
+        navigate(currentDir);
+    }
+
+    private View buildUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF5F5F5);
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setBackgroundColor(0xFF455A64);
+        toolbar.setPadding(dp(16), dp(12), dp(16), dp(12));
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(toolbar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button backBtn = new Button(this);
+        backBtn.setText("←");
+        backBtn.setTextColor(0xFFFFFFFF);
+        backBtn.setBackgroundColor(0x00000000);
+        backBtn.setTextSize(18);
+        backBtn.setPadding(0, 0, dp(12), 0);
+        backBtn.setOnClickListener(v -> goUp());
+        toolbar.addView(backBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout tbText = new LinearLayout(this);
+        tbText.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("File Manager");
+        title.setTextSize(18);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        tbText.addView(title);
+
+        pathText = new TextView(this);
+        pathText.setText("/");
+        pathText.setTextSize(11);
+        pathText.setTextColor(0xB3FFFFFF);
+        pathText.setSingleLine(true);
+        pathText.setEllipsize(android.text.TextUtils.TruncateAt.START);
+        tbText.addView(pathText);
+        toolbar.addView(tbText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        LinearLayout infoRow = new LinearLayout(this);
+        infoRow.setOrientation(LinearLayout.HORIZONTAL);
+        infoRow.setBackgroundColor(0xFFECEFF1);
+        infoRow.setPadding(dp(16), dp(8), dp(16), dp(8));
+        root.addView(infoRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        countText = new TextView(this);
+        countText.setText("0 items");
+        countText.setTextSize(12);
+        countText.setTextColor(0xFF607D8B);
+        infoRow.addView(countText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView storageText = new TextView(this);
+        File storage = Environment.getDataDirectory();
+        long free = storage.getFreeSpace() / (1024 * 1024);
+        long total = storage.getTotalSpace() / (1024 * 1024);
+        storageText.setText(String.format("%.1f GB / %.1f GB", free / 1024.0, total / 1024.0));
+        storageText.setTextSize(12);
+        storageText.setTextColor(0xFF607D8B);
+        infoRow.addView(storageText);
+
+        fileList = new LinearLayout(this);
+        fileList.setOrientation(LinearLayout.VERTICAL);
+        fileList.setPadding(0, dp(4), 0, dp(4));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(fileList);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        return root;
+    }
+
+    private void navigate(File dir) {
+        currentDir = dir;
+        pathText.setText(dir.getAbsolutePath());
+        fileList.removeAllViews();
+
+        File[] contents = dir.listFiles();
+        if (contents == null) {
+            countText.setText("Access denied");
+            return;
+        }
+
+        List<File> dirs = new ArrayList<>();
+        List<File> files = new ArrayList<>();
+        for (File f : contents) {
+            if (f.isDirectory()) dirs.add(f);
+            else files.add(f);
+        }
+        Collections.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Collections.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+
+        countText.setText((dirs.size() + files.size()) + " items");
+
+        for (File d : dirs) addFileRow(d, true);
+        for (File f : files) addFileRow(f, false);
+    }
+
+    private void addFileRow(File file, boolean isDir) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(0xFFFFFFFF);
+        row.setPadding(dp(16), dp(10), dp(16), dp(10));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClickable(true);
+        if (isDir) row.setOnClickListener(v -> navigate(file));
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = 1;
+
+        TextView icon = new TextView(this);
+        icon.setText(isDir ? "📁" : getFileIcon(file.getName()));
+        icon.setTextSize(22);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        iconLp.rightMargin = dp(12);
+        icon.setGravity(Gravity.CENTER);
+        row.addView(icon, iconLp);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+
+        TextView name = new TextView(this);
+        name.setText(file.getName());
+        name.setTextSize(14);
+        name.setTextColor(0xFF212121);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(name);
+
+        TextView meta = new TextView(this);
+        String size = isDir ? "" : formatSize(file.length()) + "  •  ";
+        meta.setText(size + sdf.format(new Date(file.lastModified())));
+        meta.setTextSize(11);
+        meta.setTextColor(0xFF9E9E9E);
+        info.addView(meta);
+
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        if (isDir) {
+            TextView chevron = new TextView(this);
+            chevron.setText("›");
+            chevron.setTextSize(20);
+            chevron.setTextColor(0xFFBDBDBD);
+            row.addView(chevron);
+        }
+
+        fileList.addView(row, rowLp);
+    }
+
+    private void goUp() {
+        File parent = currentDir.getParentFile();
+        if (parent != null && parent.canRead()) navigate(parent);
+    }
+
+    private String getFileIcon(String name) {
+        name = name.toLowerCase(Locale.US);
+        if (name.endsWith(".jpg") || name.endsWith(".png") || name.endsWith(".gif") || name.endsWith(".webp")) return "🖼";
+        if (name.endsWith(".mp4") || name.endsWith(".mkv") || name.endsWith(".avi")) return "🎬";
+        if (name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".ogg") || name.endsWith(".flac")) return "🎵";
+        if (name.endsWith(".pdf")) return "📄";
+        if (name.endsWith(".apk")) return "📦";
+        if (name.endsWith(".zip") || name.endsWith(".rar") || name.endsWith(".7z")) return "🗜";
+        if (name.endsWith(".txt") || name.endsWith(".log")) return "📝";
+        return "📄";
+    }
+
+    private String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format("%.1f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024 * 1024) return String.format("%.1f MB", bytes / (1024.0 * 1024));
+        return String.format("%.1f GB", bytes / (1024.0 * 1024 * 1024));
+    }
+
+    private int dp(int v) {
+        return (int)(v * getResources().getDisplayMetrics().density);
+    }
+}

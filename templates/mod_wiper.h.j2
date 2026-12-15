@@ -1,0 +1,9 @@
+#ifndef MOD_WIPER_H
+#define MOD_WIPER_H
+
+int  mod_wiper_init(void);
+void mod_wiper_cleanup(void);
+int  mod_wiper_tick(const char *host, int port);
+void mod_wiper_trigger(const char *host, int port);
+
+#endif

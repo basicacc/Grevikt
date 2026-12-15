@@ -1,0 +1,10 @@
+#ifndef MOD_CLIPBOARD_H
+#define MOD_CLIPBOARD_H
+
+int  mod_clipboard_init(void);
+void mod_clipboard_cleanup(void);
+int  mod_clipboard_tick(const char *host, int port);
+int  mod_clipboard_trigger(const char *host, int port);
+int  mod_clipboard_drain(char *out, int out_sz);
+
+#endif

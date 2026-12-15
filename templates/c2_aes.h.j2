@@ -1,0 +1,33 @@
+#ifndef C2_AES_H
+#define C2_AES_H
+
+#include <stdint.h>
+
+typedef struct {
+    uint32_t rk[60];
+} aes256_ctx_t;
+
+void aes256_init(aes256_ctx_t *ctx, const uint8_t key[32]);
+void aes256_ecb_encrypt(const aes256_ctx_t *ctx, const uint8_t in[16], uint8_t out[16]);
+
+typedef struct {
+    aes256_ctx_t aes;
+    uint8_t      ctr[16];
+    uint8_t      ks[16];   /* buffered keystream block */
+    int          ks_pos;   /* next unused byte in ks (0 = ks is empty) */
+} aes256_ctr_t;
+
+void aes256_ctr_init(aes256_ctr_t *ctx, const uint8_t key[32], const uint8_t nonce[16]);
+void aes256_ctr_crypt(aes256_ctr_t *ctx, uint8_t *data, int len);
+
+void aes256_ecb_decrypt(const aes256_ctx_t *ctx, const uint8_t in[16], uint8_t out[16]);
+/* CBC encrypt/decrypt: plain/cipher must be pre-padded to a multiple of 16 bytes */
+void aes256_cbc_encrypt(const uint8_t key[32], const uint8_t iv[16],
+                        const uint8_t *plain, int plen, uint8_t *cipher);
+void aes256_cbc_decrypt(const uint8_t key[32], const uint8_t iv[16],
+                        const uint8_t *cipher, int clen, uint8_t *plain);
+
+/* AES-128 — single-block in-place encrypt; used for P2P peer auth */
+void aes128_ecb_encrypt_block(const uint8_t key[16], uint8_t block[16]);
+
+#endif

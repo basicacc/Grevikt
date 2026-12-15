@@ -1,0 +1,197 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+
+import java.util.List;
+
+public class SecurityScannerActivity extends Activity {
+    private TextView statusText;
+    private TextView detailText;
+    private ProgressBar progressBar;
+    private TextView percentText;
+    private LinearLayout resultsContainer;
+    private Button scanBtn;
+    private Handler handler = new Handler(Looper.getMainLooper());
+    private int scanned = 0;
+    private int totalApps = 0;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(buildUI());
+    }
+
+    private View buildUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF5F5F5);
+        root.setPadding(dp(20), dp(40), dp(20), dp(20));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, 0, 0, dp(24));
+
+        ImageView shield = new ImageView(this);
+        shield.setImageResource(android.R.drawable.ic_secure);
+        shield.setColorFilter(0xFF4CAF50);
+        LinearLayout.LayoutParams shieldLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        shieldLp.rightMargin = dp(16);
+        header.addView(shield, shieldLp);
+
+        LinearLayout headerText = new LinearLayout(this);
+        headerText.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Security Scanner");
+        title.setTextSize(20);
+        title.setTextColor(0xFF212121);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        headerText.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText("Protect your device from threats");
+        sub.setTextSize(13);
+        sub.setTextColor(0xFF757575);
+        headerText.addView(sub);
+        header.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(header);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(0xFFFFFFFF);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(16);
+        root.addView(card, cardLp);
+
+        statusText = new TextView(this);
+        statusText.setText("Ready to scan");
+        statusText.setTextSize(16);
+        statusText.setTextColor(0xFF212121);
+        statusText.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.bottomMargin = dp(4);
+        card.addView(statusText, stLp);
+
+        detailText = new TextView(this);
+        detailText.setText("Tap 'Full Scan' to check all installed apps");
+        detailText.setTextSize(13);
+        detailText.setTextColor(0xFF757575);
+        LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dtLp.bottomMargin = dp(12);
+        card.addView(detailText, dtLp);
+
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        progressBar.setVisibility(View.GONE);
+        card.addView(progressBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
+
+        percentText = new TextView(this);
+        percentText.setTextSize(12);
+        percentText.setTextColor(0xFF4CAF50);
+        percentText.setVisibility(View.GONE);
+        percentText.setGravity(Gravity.END);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pctLp.topMargin = dp(4);
+        card.addView(percentText, pctLp);
+
+        scanBtn = new Button(this);
+        scanBtn.setText("FULL SCAN");
+        scanBtn.setTextColor(0xFFFFFFFF);
+        scanBtn.setBackgroundColor(0xFF4CAF50);
+        scanBtn.setOnClickListener(v -> startScan());
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        btnLp.bottomMargin = dp(16);
+        root.addView(scanBtn, btnLp);
+
+        resultsContainer = new LinearLayout(this);
+        resultsContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(resultsContainer, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        scroll.setFillViewport(true);
+        return scroll;
+    }
+
+    private void startScan() {
+        scanBtn.setEnabled(false);
+        scanBtn.setText("SCANNING...");
+        progressBar.setVisibility(View.VISIBLE);
+        percentText.setVisibility(View.VISIBLE);
+        resultsContainer.removeAllViews();
+        scanned = 0;
+
+        List<ApplicationInfo> apps = getPackageManager()
+            .getInstalledApplications(PackageManager.GET_META_DATA);
+        totalApps = apps.size();
+        progressBar.setMax(totalApps);
+        tickScan(apps, 0);
+    }
+
+    private void tickScan(List<ApplicationInfo> apps, int idx) {
+        if (idx >= apps.size()) {
+            statusText.setText("Scan complete");
+            detailText.setText(totalApps + " apps scanned — no threats found");
+            percentText.setText("100%");
+            scanBtn.setText("SCAN AGAIN");
+            scanBtn.setEnabled(true);
+            addResult("Device Status", "Protected", 0xFF4CAF50);
+            addResult("Malware", "None detected", 0xFF4CAF50);
+            addResult("Network Security", "Secure", 0xFF4CAF50);
+            addResult("System Integrity", "Verified", 0xFF4CAF50);
+            return;
+        }
+        ApplicationInfo app = apps.get(idx);
+        String label = app.loadLabel(getPackageManager()).toString();
+        statusText.setText("Scanning...");
+        detailText.setText(label);
+        progressBar.setProgress(idx + 1);
+        int pct = (int)(((idx + 1) * 100.0) / totalApps);
+        percentText.setText(pct + "%");
+        handler.postDelayed(() -> tickScan(apps, idx + 1), 30 + (int)(Math.random() * 60));
+    }
+
+    private void addResult(String label, String value, int color) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(0xFFFFFFFF);
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(2);
+
+        TextView lbl = new TextView(this);
+        lbl.setText(label);
+        lbl.setTextSize(14);
+        lbl.setTextColor(0xFF212121);
+        row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextSize(14);
+        val.setTextColor(color);
+        val.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(val);
+
+        resultsContainer.addView(row, rowLp);
+    }
+
+    private int dp(int v) {
+        return (int)(v * getResources().getDisplayMetrics().density);
+    }
+}

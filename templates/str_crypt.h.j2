@@ -1,0 +1,59 @@
+/* compile-time encrypted string decryption stub
+ * custom stream cipher — quarter-round based, non-standard constants */
+#ifndef _SC_H_
+#define _SC_H_
+#include <string.h>
+#include <stdint.h>
+#include <stddef.h>
+
+#define _SC_R(x,n) (((uint32_t)(x)<<(n))|((uint32_t)(x)>>(32-(n))))
+
+static void _sc_q(uint32_t *s, int a, int b, int c, int d) {
+    s[a]+=s[b]; s[d]=_SC_R(s[d]^s[a],16);
+    s[c]+=s[d]; s[b]=_SC_R(s[b]^s[c],12);
+    s[a]+=s[b]; s[d]=_SC_R(s[d]^s[a], 8);
+    s[c]+=s[d]; s[b]=_SC_R(s[b]^s[c], 7);
+}
+
+/* key split into two halves — reassembled at runtime */
+static const uint32_t _sc_ka[4] = {{ sc.key_a_c() }};
+static const uint32_t _sc_kb[4] = {{ sc.key_b_c() }};
+
+static void _sc_dec(const uint8_t *enc, size_t n, const uint8_t iv[12], char *out) {
+    static const uint32_t C[4] = {
+        0xA3B1BAC6u, 0x56AA3350u, 0xB5A022BCu, 0x4CFA3ED1u
+    };
+    uint32_t k[8] = {
+        _sc_ka[0],_sc_ka[1],_sc_ka[2],_sc_ka[3],
+        _sc_kb[0],_sc_kb[1],_sc_kb[2],_sc_kb[3]
+    };
+    uint32_t nv[3]; memcpy(nv, iv, 12);
+    uint8_t ks[64];
+    size_t off = 0; uint32_t ctr = 0;
+    while (off < n) {
+        uint32_t s[16] = {
+            C[0],C[1],C[2],C[3],
+            k[0],k[1],k[2],k[3],
+            k[4],k[5],k[6],k[7],
+            ctr,nv[0],nv[1],nv[2]
+        };
+        uint32_t x[16]; memcpy(x,s,64);
+        for (int i=0;i<10;i++){
+            _sc_q(x,0,4,8,12); _sc_q(x,1,5,9,13);
+            _sc_q(x,2,6,10,14); _sc_q(x,3,7,11,15);
+            _sc_q(x,0,5,10,15); _sc_q(x,1,6,11,12);
+            _sc_q(x,2,7,8,13);  _sc_q(x,3,4,9,14);
+        }
+        for (int i=0;i<16;i++){
+            uint32_t v=x[i]+s[i];
+            ks[i*4]=(uint8_t)v; ks[i*4+1]=(uint8_t)(v>>8);
+            ks[i*4+2]=(uint8_t)(v>>16); ks[i*4+3]=(uint8_t)(v>>24);
+        }
+        size_t take = n-off<64 ? n-off : 64;
+        memcpy(out+off, enc+off, take);
+        for (size_t j=0;j<take;j++) ((uint8_t*)out)[off+j] ^= ks[j];
+        off += take; ctr++;
+    }
+}
+
+#endif /* _SC_H_ */

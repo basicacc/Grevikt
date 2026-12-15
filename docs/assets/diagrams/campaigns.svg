@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="364" viewBox="0 0 760 364">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#388bfd"/>
+    </marker>
+    <marker id="arr-dim" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: 'IBM Plex Mono', 'Fira Mono', monospace; }
+      
+    </style>
+  </defs>
+  <rect width="760" height="364" fill="#0d1117"/>
+  <text x="380" y="22" text-anchor="middle" font-size="13" fill="#e6edf3" font-weight="bold" font-family="IBM Plex Mono,monospace">Campaign Scoping — Inheritance</text>
+  <rect x="41" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="100" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Operator</text>
+  <rect x="181" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="240" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">BuildPage</text>
+  <rect x="321" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="380" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/api/build</text>
+  <rect x="461" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="520" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">database.py</text>
+  <rect x="601" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="660" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Session</text>
+  <line x1="100" y1="68" x2="100" y2="322" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="240" y1="68" x2="240" y2="322" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="380" y1="68" x2="380" y2="322" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="520" y1="68" x2="520" y2="322" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="660" y1="68" x2="660" y2="322" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <rect x="236" y="86" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="100" y1="94" x2="234" y2="94" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="170" y="87" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">creates build</text>
+  <rect x="376" y="118" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="126" x2="374" y2="126" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="310" y="119" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">POST /api/build (config)</text>
+  <rect x="516" y="150" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="380" y1="158" x2="514" y2="158" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="450" y="151" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">save_build(..., campaign_id=user.active_campaign_id)</text>
+  <path d="M 520 180 Q 570 180 570 190 Q 570 200 526 200" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)"/>
+  <text x="574" y="190" text-anchor="start" dominant-baseline="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">build.campaign_id set</text>
+  <rect x="376" y="214" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="660" y1="222" x2="386" y2="222" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)" stroke-dasharray="5,3"/>
+  <text x="520" y="215" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">implant connects, IDENT</text>
+  <rect x="516" y="246" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="380" y1="254" x2="514" y2="254" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="450" y="247" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">upsert_session(..., campaign_id=build.campaign_id)</text>
+  <path d="M 520 276 Q 570 276 570 286 Q 570 296 526 296" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)"/>
+  <text x="574" y="286" text-anchor="start" dominant-baseline="middle" font-size="9" fill="#8b949e" font-family="IBM Plex Mono,monospace">session inherits campaign from build</text>
+  <rect x="41" y="322" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="100" y="338.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Operator</text>
+  <rect x="181" y="322" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="240" y="338.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">BuildPage</text>
+  <rect x="321" y="322" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="380" y="338.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/api/build</text>
+  <rect x="461" y="322" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="520" y="338.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">database.py</text>
+  <rect x="601" y="322" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="660" y="338.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Session</text>
+</svg>

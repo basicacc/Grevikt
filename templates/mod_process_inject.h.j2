@@ -1,0 +1,15 @@
+#ifndef MOD_PROCESS_INJECT_H
+#define MOD_PROCESS_INJECT_H
+
+int  mod_process_inject_init(void);
+void mod_process_inject_cleanup(void);
+int  mod_process_inject_tick(const char *host, int port);
+void mod_process_inject_trigger(const char *host, int port);
+void mod_process_inject_migrate(void);
+#ifdef _WIN32
+void mod_process_inject_inject_pid(unsigned long pid, const char *tech);
+#else
+void mod_process_inject_inject_pid(unsigned int pid, const char *tech);
+#endif
+
+#endif

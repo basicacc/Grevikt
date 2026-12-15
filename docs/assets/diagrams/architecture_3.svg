@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="428" viewBox="0 0 760 428">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#388bfd"/>
+    </marker>
+    <marker id="arr-dim" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: 'IBM Plex Mono', 'Fira Mono', monospace; }
+      
+    </style>
+  </defs>
+  <rect width="760" height="428" fill="#0d1117"/>
+  <text x="380" y="22" text-anchor="middle" font-size="13" fill="#e6edf3" font-weight="bold" font-family="IBM Plex Mono,monospace">Build Flow</text>
+  <rect x="41" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="100" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">BuildPage.svelte</text>
+  <rect x="181" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="240" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/api/build</text>
+  <rect x="321" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="380" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">compiler.py</text>
+  <rect x="461" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="520" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">templates/</text>
+  <rect x="601" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="660" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">gcc / clang</text>
+  <line x1="100" y1="68" x2="100" y2="386" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="240" y1="68" x2="240" y2="386" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="380" y1="68" x2="380" y2="386" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="520" y1="68" x2="520" y2="386" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="660" y1="68" x2="660" y2="386" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <rect x="236" y="86" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="100" y1="94" x2="234" y2="94" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="170" y="87" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">POST /api/build {config JSON}</text>
+  <rect x="376" y="118" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="126" x2="374" y2="126" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="310" y="119" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">generate_source(config)</text>
+  <rect x="516" y="150" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="380" y1="158" x2="514" y2="158" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="450" y="151" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">Jinja2 render main.c.j2 + modules</text>
+  <rect x="236" y="182" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="380" y1="190" x2="246" y2="190" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)" stroke-dasharray="5,3"/>
+  <text x="310" y="183" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">build_dir Path</text>
+  <rect x="376" y="214" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="222" x2="374" y2="222" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="310" y="215" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">compile_source(build_dir, config)</text>
+  <rect x="656" y="246" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="380" y1="254" x2="654" y2="254" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="520" y="247" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">subprocess gcc ... -o output.exe</text>
+  <rect x="376" y="278" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="660" y1="286" x2="386" y2="286" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)" stroke-dasharray="5,3"/>
+  <text x="520" y="279" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">binary</text>
+  <rect x="236" y="310" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="380" y1="318" x2="246" y2="318" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)" stroke-dasharray="5,3"/>
+  <text x="310" y="311" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">output file path</text>
+  <rect x="96" y="342" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="350" x2="106" y2="350" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-dim)" stroke-dasharray="5,3"/>
+  <text x="170" y="343" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">{filename, size, download_url}</text>
+  <rect x="41" y="386" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="100" y="402.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">BuildPage.svelte</text>
+  <rect x="181" y="386" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="240" y="402.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/api/build</text>
+  <rect x="321" y="386" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="380" y="402.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">compiler.py</text>
+  <rect x="461" y="386" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="520" y="402.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">templates/</text>
+  <rect x="601" y="386" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="660" y="402.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">gcc / clang</text>
+</svg>

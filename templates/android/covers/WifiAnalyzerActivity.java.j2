@@ -1,0 +1,214 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.*;
+import android.net.wifi.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+
+import java.util.Collections;
+import java.util.List;
+
+public class WifiAnalyzerActivity extends Activity {
+    private LinearLayout networkList;
+    private TextView connectedText;
+    private Button refreshBtn;
+    private Handler handler = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(buildUI());
+        loadNetworks();
+    }
+
+    private View buildUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF5F5F5);
+        root.setPadding(dp(20), dp(40), dp(20), dp(20));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerLp.bottomMargin = dp(20);
+        root.addView(header, headerLp);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(android.R.drawable.ic_menu_manage);
+        icon.setColorFilter(0xFF2196F3);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        iconLp.rightMargin = dp(12);
+        header.addView(icon, iconLp);
+
+        TextView title = new TextView(this);
+        title.setText("WiFi Analyzer");
+        title.setTextSize(22);
+        title.setTextColor(0xFF212121);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        LinearLayout connCard = new LinearLayout(this);
+        connCard.setOrientation(LinearLayout.VERTICAL);
+        connCard.setBackgroundColor(0xFFFFFFFF);
+        connCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ccLp.bottomMargin = dp(16);
+        root.addView(connCard, ccLp);
+
+        TextView connLabel = new TextView(this);
+        connLabel.setText("CONNECTED NETWORK");
+        connLabel.setTextSize(11);
+        connLabel.setTextColor(0xFF9E9E9E);
+        connLabel.setLetterSpacing(0.1f);
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clLp.bottomMargin = dp(8);
+        connCard.addView(connLabel, clLp);
+
+        connectedText = new TextView(this);
+        connectedText.setText("Scanning...");
+        connectedText.setTextSize(16);
+        connectedText.setTextColor(0xFF212121);
+        connCard.addView(connectedText);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.bottomMargin = dp(16);
+        root.addView(btnRow, brLp);
+
+        refreshBtn = new Button(this);
+        refreshBtn.setText("SCAN NETWORKS");
+        refreshBtn.setTextColor(0xFFFFFFFF);
+        refreshBtn.setBackgroundColor(0xFF2196F3);
+        refreshBtn.setOnClickListener(v -> loadNetworks());
+        btnRow.addView(refreshBtn, new LinearLayout.LayoutParams(
+            0, dp(44), 1));
+
+        TextView nearbyLabel = new TextView(this);
+        nearbyLabel.setText("NEARBY NETWORKS");
+        nearbyLabel.setTextSize(11);
+        nearbyLabel.setTextColor(0xFF9E9E9E);
+        nearbyLabel.setLetterSpacing(0.1f);
+        LinearLayout.LayoutParams nlLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlLp.bottomMargin = dp(8);
+        root.addView(nearbyLabel, nlLp);
+
+        networkList = new LinearLayout(this);
+        networkList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(networkList, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        scroll.setFillViewport(true);
+        return scroll;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void loadNetworks() {
+        refreshBtn.setEnabled(false);
+        refreshBtn.setText("SCANNING...");
+        networkList.removeAllViews();
+
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm == null) {
+            connectedText.setText("WiFi unavailable");
+            refreshBtn.setEnabled(true);
+            refreshBtn.setText("SCAN NETWORKS");
+            return;
+        }
+
+        WifiInfo info = wm.getConnectionInfo();
+        if (info != null && info.getSSID() != null) {
+            String ssid = info.getSSID().replace("\"", "");
+            int rssi = info.getRssi();
+            int speed = info.getLinkSpeed();
+            int freq = info.getFrequency();
+            String band = freq > 4900 ? "5 GHz" : "2.4 GHz";
+            connectedText.setText(ssid + "  •  " + speed + " Mbps  •  " + band + "  •  " + rssi + " dBm");
+        } else {
+            connectedText.setText("Not connected");
+        }
+
+        wm.startScan();
+        handler.postDelayed(() -> {
+            List<ScanResult> results = wm.getScanResults();
+            if (results != null) {
+                Collections.sort(results, (a, b) -> b.level - a.level);
+                for (int i = 0; i < Math.min(results.size(), 20); i++) {
+                    addNetwork(results.get(i));
+                }
+            }
+            refreshBtn.setEnabled(true);
+            refreshBtn.setText("SCAN NETWORKS");
+        }, 1500);
+    }
+
+    private void addNetwork(ScanResult sr) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(0xFFFFFFFF);
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(2);
+
+        int bars = WifiManager.calculateSignalLevel(sr.level, 5);
+        TextView signal = new TextView(this);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 4; i++) sb.append(i < bars ? "▰" : "▱");
+        signal.setText(sb.toString());
+        signal.setTextSize(14);
+        signal.setTextColor(bars >= 3 ? 0xFF4CAF50 : bars >= 2 ? 0xFFFF9800 : 0xFFF44336);
+        LinearLayout.LayoutParams sigLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sigLp.rightMargin = dp(12);
+        row.addView(signal, sigLp);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+
+        String ssid = sr.SSID;
+        if (ssid == null || ssid.isEmpty()) ssid = "(Hidden)";
+        TextView name = new TextView(this);
+        name.setText(ssid);
+        name.setTextSize(14);
+        name.setTextColor(0xFF212121);
+        info.addView(name);
+
+        String cap = sr.capabilities;
+        boolean secured = cap != null && (cap.contains("WPA") || cap.contains("WEP"));
+        int freq = sr.frequency;
+        String band = freq > 4900 ? "5 GHz" : "2.4 GHz";
+        TextView detail = new TextView(this);
+        detail.setText((secured ? "Secured" : "Open") + "  •  " + band + "  •  " + sr.level + " dBm");
+        detail.setTextSize(11);
+        detail.setTextColor(0xFF9E9E9E);
+        info.addView(detail);
+
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        if (secured) {
+            ImageView lock = new ImageView(this);
+            lock.setImageResource(android.R.drawable.ic_lock_idle_lock);
+            lock.setColorFilter(0xFF9E9E9E);
+            row.addView(lock, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        }
+
+        networkList.addView(row, rowLp);
+    }
+
+    private int dp(int v) {
+        return (int)(v * getResources().getDisplayMetrics().density);
+    }
+}

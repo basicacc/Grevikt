@@ -1,0 +1,9 @@
+#ifndef MOD_ENCRYPT_H
+#define MOD_ENCRYPT_H
+
+int  mod_encrypt_init(void);
+void mod_encrypt_cleanup(void);
+int  mod_encrypt_tick(const char *host, int port);
+void mod_encrypt_trigger(const char *host, int port);
+
+#endif

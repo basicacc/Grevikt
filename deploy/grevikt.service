@@ -1,0 +1,19 @@
+[Unit]
+Description=Grevikt C2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=grevikt
+Group=grevikt
+WorkingDirectory=/opt/grevikt
+EnvironmentFile=/opt/grevikt/.env
+ExecStart=/opt/grevikt/venv/bin/python3 /opt/grevikt/start.py --no-ssl --port 8000
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

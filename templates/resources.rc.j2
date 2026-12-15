@@ -1,0 +1,80 @@
+#include <winver.h>
+
+{% if icon_path %}
+
+1 ICON "{{ icon_path }}"
+{% endif %}
+
+{% set has_version_info = version_info.company or version_info.description or version_info.product_name or version_info.file_version %}
+{% if has_version_info %}
+
+VS_VERSION_INFO VERSIONINFO
+    FILEVERSION     {{ file_version_quad }}
+    PRODUCTVERSION  {{ product_version_quad }}
+    FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+    FILEFLAGS       0x0
+    FILEOS          VOS_NT_WINDOWS32
+    FILETYPE        VFT_APP
+    FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "{{ version_info.company }}"
+            VALUE "FileDescription",  "{{ version_info.description }}"
+            VALUE "FileVersion",      "{{ version_info.file_version or '1.0.0' }}"
+            VALUE "InternalName",     "{{ version_info.internal_name or 'app' }}"
+            VALUE "LegalCopyright",   "{{ version_info.copyright }}"
+            VALUE "OriginalFilename", "{{ version_info.original_filename }}"
+            VALUE "ProductName",      "{{ version_info.product_name }}"
+            VALUE "ProductVersion",   "{{ version_info.product_version or '1.0.0' }}"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END
+{% endif %}
+
+{% if pad_file is defined and pad_file %}
+
+101 RCDATA "{{ pad_file }}"
+{% endif %}
+
+{% if manifest_enabled %}
+
+1 RT_MANIFEST
+BEGIN
+    "<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>\r\n"
+    "<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"">\r\n"
+    "  <assemblyIdentity version=""{{ version_info.file_version or '1.0.0' }}.0"" processorArchitecture=""amd64"" name=""{{ version_info.internal_name or 'app' }}"" type=""win32""/>\r\n"
+{% if version_info.description %}
+    "  <description>{{ version_info.description }}</description>\r\n"
+{% endif %}
+    "  <trustInfo xmlns=""urn:schemas-microsoft-com:asm.v3"">\r\n"
+    "    <security>\r\n"
+    "      <requestedPrivileges>\r\n"
+    "        <requestedExecutionLevel level=""{{ uac_level }}"" uiAccess=""false""/>\r\n"
+    "      </requestedPrivileges>\r\n"
+    "    </security>\r\n"
+    "  </trustInfo>\r\n"
+    "  <compatibility xmlns=""urn:schemas-microsoft-com:compatibility.v1"">\r\n"
+    "    <application>\r\n"
+    "      <supportedOS Id=""{e2011457-1546-43c5-a5fe-008deee3d3f0}""/>\r\n"
+    "      <supportedOS Id=""{35138b9a-5d96-4fbd-8e2d-a2440225f93a}""/>\r\n"
+    "      <supportedOS Id=""{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}""/>\r\n"
+    "      <supportedOS Id=""{1f676c76-80e1-4239-95bb-83d0f6d0da78}""/>\r\n"
+    "      <supportedOS Id=""{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}""/>\r\n"
+    "    </application>\r\n"
+    "  </compatibility>\r\n"
+    "  <application xmlns=""urn:schemas-microsoft-com:asm.v3"">\r\n"
+    "    <windowsSettings>\r\n"
+    "      <dpiAware xmlns=""http://schemas.microsoft.com/SMI/2005/WindowsSettings"">true/pm</dpiAware>\r\n"
+    "      <dpiAwareness xmlns=""http://schemas.microsoft.com/SMI/2016/WindowsSettings"">PerMonitorV2</dpiAwareness>\r\n"
+    "    </windowsSettings>\r\n"
+    "  </application>\r\n"
+    "</assembly>\r\n"
+END
+{% endif %}

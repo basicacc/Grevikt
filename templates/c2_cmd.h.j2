@@ -1,0 +1,7 @@
+#pragma once
+
+void c2_cmd_set(const char *name);
+void c2_cmd_dispatch(const char *host, int port);
+int  c2_cmd_is_pending(void);
+
+const char *c2_cmd_get_arg(void);

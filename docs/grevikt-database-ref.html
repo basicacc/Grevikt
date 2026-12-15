@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grevikt — database.py Reference</title>
+<style>
+:root{--bg:#0d0f12;--bg2:#141720;--bg3:#1c2030;--card:#1a1f2e;--border:#2a3050;
+  --accent:#4f8ef7;--accent2:#7c5cbf;--green:#4ecb71;--yellow:#f5c842;
+  --red:#e85d5d;--orange:#f59e42;--text:#d4daf0;--muted:#6b7599;--code-bg:#0f1318;
+  --nav-w:260px;--head-h:54px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:14px;line-height:1.6}
+header{height:var(--head-h);background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 20px;gap:16px;position:fixed;top:0;left:0;right:0;z-index:100}
+header h1{font-size:17px;font-weight:700;color:var(--accent)}
+header .sub{font-size:12px;color:var(--muted)}
+#searchBox{margin-left:auto;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:6px 12px;color:var(--text);font-size:13px;width:260px;outline:none}
+#searchBox:focus{border-color:var(--accent)}
+#searchResults{position:absolute;top:calc(var(--head-h) - 2px);right:20px;width:400px;background:var(--card);border:1px solid var(--border);border-radius:8px;max-height:320px;overflow-y:auto;z-index:200;display:none}
+.sr{padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border)}
+.sr:hover{background:var(--bg3)}
+.sr-title{font-weight:600;font-size:13px;color:var(--accent)}
+.sr-ctx{font-size:11px;color:var(--muted);margin-top:3px}
+nav{position:fixed;top:var(--head-h);left:0;width:var(--nav-w);bottom:0;overflow-y:auto;background:var(--bg2);border-right:1px solid var(--border);padding:12px 0}
+nav .sec-hdr{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);padding:10px 16px 4px;font-weight:600}
+nav a{display:block;padding:6px 16px;color:var(--muted);text-decoration:none;font-size:12.5px;border-left:2px solid transparent;transition:all .15s}
+nav a:hover{color:var(--text);background:var(--bg3);border-left-color:var(--accent2)}
+nav a.active{color:var(--accent);border-left-color:var(--accent);background:rgba(79,142,247,.07)}
+main{margin-left:var(--nav-w);padding-top:var(--head-h)}
+.section{display:none;padding:32px 40px;max-width:1100px}
+.section.active{display:block}
+h2{font-size:22px;font-weight:700;color:var(--accent);margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+h3{font-size:16px;font-weight:600;color:var(--text);margin:28px 0 8px;border-bottom:1px solid rgba(255,255,255,.05);padding-bottom:4px}
+h4{font-size:14px;font-weight:600;color:var(--yellow);margin:20px 0 6px}
+p{margin-bottom:10px}
+ul,ol{padding-left:20px;margin-bottom:10px}
+li{margin-bottom:3px}
+code{background:var(--code-bg);border:1px solid var(--border);border-radius:3px;padding:1px 5px;font-family:'Fira Code',Consolas,monospace;font-size:12.5px;color:#c9e0ff}
+pre{background:var(--code-bg);border:1px solid var(--border);border-radius:6px;padding:14px 16px;overflow-x:auto;margin:10px 0 16px;font-family:'Fira Code',Consolas,monospace;font-size:12px;line-height:1.55}
+pre code{background:none;border:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:12.5px}
+th{background:var(--bg3);padding:7px 10px;text-align:left;border:1px solid var(--border);color:var(--accent)}
+td{padding:6px 10px;border:1px solid var(--border)}
+tr:nth-child(even) td{background:rgba(255,255,255,.02)}
+.fn-block{background:var(--code-bg);border:1px solid var(--border);border-radius:6px;margin:10px 0 18px;overflow:hidden}
+.fn-sig{padding:9px 14px;background:var(--bg3);border-bottom:1px solid var(--border);font-family:'Fira Code',Consolas,monospace;font-size:12.5px;color:#82aaff}
+.fn-body{padding:12px 14px}
+.fn-body p{margin:0 0 6px;font-size:13px}
+.fn-sql{background:rgba(79,142,247,.06);border-left:3px solid var(--accent);padding:8px 12px;margin:6px 0;font-family:monospace;font-size:12px;color:#c9e0ff;overflow-x:auto}
+.badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;margin:0 3px;vertical-align:middle}
+.badge-async{background:rgba(79,142,247,.25);color:#82aaff}
+.badge-sync{background:rgba(78,203,113,.15);color:#6ed691}
+.badge-ret{background:rgba(245,200,66,.15);color:#f5d060}
+.callout{border-left:3px solid var(--accent2);background:rgba(124,92,191,.08);padding:10px 14px;margin:12px 0;border-radius:0 6px 6px 0;font-size:13px}
+.callout.warn{border-color:var(--orange);background:rgba(245,158,66,.07)}
+.callout.danger{border-color:var(--red);background:rgba(232,93,93,.07)}
+.tag-tbl{display:inline-block;background:rgba(79,142,247,.15);color:#82aaff;font-size:11px;font-weight:600;padding:1px 6px;border-radius:3px;font-family:monospace}
+</style>
+</head>
+<body>
+<header>
+  <h1>Grevikt — database.py</h1>
+  <span class="sub">3,699 lines · 140+ functions · 45 tables</span>
+  <input id="searchBox" type="text" placeholder="Search functions… (Ctrl+K)">
+  <div id="searchResults"></div>
+</header>
+<nav>
+  <div class="sec-hdr">Connection</div>
+  <a href="#" onclick="show('conn')">get_db / init_db / seed</a>
+  <div class="sec-hdr">Tables Overview</div>
+  <a href="#" onclick="show('schema')">Full Schema</a>
+  <a href="#" onclick="show('migrations')">Migrations</a>
+  <div class="sec-hdr">Functions</div>
+  <a href="#" onclick="show('users')">Users</a>
+  <a href="#" onclick="show('notifs')">Notifications</a>
+  <a href="#" onclick="show('apikeys')">API Keys</a>
+  <a href="#" onclick="show('logins')">Login Tracking</a>
+  <a href="#" onclick="show('licenses')">Licenses</a>
+  <a href="#" onclick="show('builds')">Builds</a>
+  <a href="#" onclick="show('sessions')">Sessions</a>
+  <a href="#" onclick="show('spokes')">Spokes / Remote</a>
+  <a href="#" onclick="show('notifcfg')">Notification Configs</a>
+  <a href="#" onclick="show('httpsess')">Live HTTP Sessions</a>
+  <a href="#" onclick="show('refresh')">Refresh Tokens</a>
+  <a href="#" onclick="show('campaigns')">Campaigns</a>
+  <a href="#" onclick="show('audit')">Audit Log</a>
+  <a href="#" onclick="show('liveevents')">Live Events</a>
+  <a href="#" onclick="show('loot')">Loot</a>
+  <a href="#" onclick="show('creds')">Credential Map</a>
+  <a href="#" onclick="show('tags')">Session Tags / Notes</a>
+  <a href="#" onclick="show('locks')">Session Locks</a>
+  <a href="#" onclick="show('perms')">Permissions</a>
+  <a href="#" onclick="show('gates')">Gates</a>
+  <a href="#" onclick="show('sched')">Scheduled Commands</a>
+  <a href="#" onclick="show('cmdhistory')">Command History</a>
+  <a href="#" onclick="show('dllog')">Download Log</a>
+  <a href="#" onclick="show('alerts')">Admin Alerts</a>
+  <a href="#" onclick="show('playbooks')">Playbooks</a>
+  <a href="#" onclick="show('invites')">Invites</a>
+  <a href="#" onclick="show('announce')">Announcements</a>
+  <a href="#" onclick="show('utags')">User Tags</a>
+  <a href="#" onclick="show('alertrules')">Alert Rules</a>
+  <a href="#" onclick="show('thresholds')">Alert Thresholds</a>
+  <a href="#" onclick="show('groups')">User Groups</a>
+  <a href="#" onclick="show('iprules')">IP Rules</a>
+  <a href="#" onclick="show('totp')">TOTP</a>
+  <a href="#" onclick="show('presets')">Build Presets</a>
+  <a href="#" onclick="show('chat')">Chat</a>
+  <a href="#" onclick="show('adminnotif2')">Admin Notifications (v2)</a>
+  <a href="#" onclick="show('exfilarch')">Exfil Archives</a>
+  <a href="#" onclick="show('aiml')">AI / Detection</a>
+</nav>
+<main>

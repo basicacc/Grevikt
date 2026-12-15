@@ -1,0 +1,25 @@
+#ifndef C2_CRYPTO_H
+#define C2_CRYPTO_H
+
+#include <stdint.h>
+
+/* AES-256-CBC via macOS CommonCrypto.
+   Caller must pre-pad plain/cipher to a multiple of 16 bytes. */
+void aes256_cbc_encrypt(const uint8_t key[32], const uint8_t iv[16],
+                        const uint8_t *plain, int plen, uint8_t *cipher);
+void aes256_cbc_decrypt(const uint8_t key[32], const uint8_t iv[16],
+                        const uint8_t *cipher, int clen, uint8_t *plain);
+
+/* Convenience: malloc-allocated, PKCS7-padded encrypt.
+   Returns NULL on failure. *out_len includes padding.
+   Caller must free(). iv_out receives the random IV used (16 bytes). */
+unsigned char *aes256_encrypt_alloc(const uint8_t key[32],
+                                    const unsigned char *plain, int plen,
+                                    uint8_t iv_out[16], int *out_len);
+
+/* Convenience: decrypt and strip PKCS7 padding.
+   Returns malloc'd buffer of *out_len bytes. Caller must free(). */
+unsigned char *aes256_decrypt_alloc(const uint8_t key[32], const uint8_t iv[16],
+                                    const unsigned char *cipher, int clen, int *out_len);
+
+#endif

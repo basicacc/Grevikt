@@ -1,0 +1,224 @@
+#include "transport.h"
+
+#include <errno.h>
+#include <netdb.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+static int           g_sock = -1;
+static uint8_t       g_key[XOR_KEY_LEN];
+static int           g_key_len;
+static char          g_host[256];
+static int           g_port;
+static int           g_send_pos;
+static int           g_recv_pos;
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static const char FOOTER[] = "<<<END>>>\n";
+static const int  FOOTER_LEN = 10;
+
+/* ── XOR stream cipher ── */
+
+static void xor_apply(uint8_t *buf, int len, int *pos) {
+    for (int i = 0; i < len; i++) {
+        buf[i] ^= g_key[(*pos) % g_key_len];
+        (*pos)++;
+    }
+}
+
+/* ── Socket helpers ── */
+
+static int resolve_and_connect(const char *host, int port) {
+    struct addrinfo hints, *res, *rp;
+    char port_str[8];
+    int fd = -1;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    snprintf(port_str, sizeof(port_str), "%d", port);
+    if (getaddrinfo(host, port_str, &hints, &res) != 0)
+        return -1;
+
+    for (rp = res; rp; rp = rp->ai_next) {
+        fd = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+        if (fd < 0) continue;
+
+        struct timeval tv = { .tv_sec = 10, .tv_usec = 0 };
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+        int keepalive = 1;
+        setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &keepalive, sizeof(keepalive));
+
+        if (connect(fd, rp->ai_addr, rp->ai_addrlen) == 0)
+            break;
+
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+static int send_all(int fd, const uint8_t *buf, int len) {
+    int sent = 0;
+    while (sent < len) {
+        int n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+        if (n <= 0) return -1;
+        sent += n;
+    }
+    return 0;
+}
+
+static int recv_all(int fd, uint8_t *buf, int len) __attribute__((unused));
+static int recv_all(int fd, uint8_t *buf, int len) {
+    int got = 0;
+    while (got < len) {
+        int n = recv(fd, buf + got, len - got, 0);
+        if (n <= 0) return -1;
+        got += n;
+    }
+    return 0;
+}
+
+/* ── Public API ── */
+
+int transport_init(const char *host, int port, const uint8_t *key, int key_len) {
+    strncpy(g_host, host, sizeof(g_host) - 1);
+    g_host[sizeof(g_host) - 1] = '\0';
+    g_port = port;
+    g_key_len = key_len > XOR_KEY_LEN ? XOR_KEY_LEN : key_len;
+    memcpy(g_key, key, g_key_len);
+    g_send_pos = 0;
+    g_recv_pos = 0;
+    return 0;
+}
+
+void transport_lock(void)   { pthread_mutex_lock(&g_lock); }
+void transport_unlock(void) { pthread_mutex_unlock(&g_lock); }
+
+int transport_connect(void) {
+    if (g_sock >= 0) return 1;
+
+    g_sock = resolve_and_connect(g_host, g_port);
+    if (g_sock < 0) return 0;
+
+    g_send_pos = 0;
+    g_recv_pos = 0;
+
+    /* send fingerprint: first 4 bytes of XOR key */
+    if (send_all(g_sock, g_key, 4) != 0) {
+        close(g_sock);
+        g_sock = -1;
+        return 0;
+    }
+    return 1;
+}
+
+void transport_close(void) {
+    if (g_sock >= 0) {
+        close(g_sock);
+        g_sock = -1;
+    }
+}
+
+int transport_connected(void) {
+    return g_sock >= 0;
+}
+
+int transport_send_frame(const char *tag, const uint8_t *data, int len) {
+    if (g_sock < 0) return -1;
+
+    char header[128];
+    int hlen = snprintf(header, sizeof(header), "<<<%s:%d>>>\n", tag, len);
+    if (hlen <= 0 || hlen >= (int)sizeof(header)) return -1;
+
+    uint8_t *hbuf = (uint8_t *)malloc(hlen);
+    if (!hbuf) return -1;
+    memcpy(hbuf, header, hlen);
+    xor_apply(hbuf, hlen, &g_send_pos);
+    int rc = send_all(g_sock, hbuf, hlen);
+    free(hbuf);
+    if (rc != 0) return -1;
+
+    if (len > 0) {
+        uint8_t *dbuf = (uint8_t *)malloc(len);
+        if (!dbuf) return -1;
+        memcpy(dbuf, data, len);
+        xor_apply(dbuf, len, &g_send_pos);
+        rc = send_all(g_sock, dbuf, len);
+        free(dbuf);
+        if (rc != 0) return -1;
+    }
+
+    uint8_t fbuf[10];
+    memcpy(fbuf, FOOTER, FOOTER_LEN);
+    xor_apply(fbuf, FOOTER_LEN, &g_send_pos);
+    if (send_all(g_sock, fbuf, FOOTER_LEN) != 0)
+        return -1;
+
+    return 0;
+}
+
+int transport_send_ident(const char *hostname, const char *username, const char *os_type) {
+    int blen = strlen(hostname) + 1 + strlen(username) + 1 + strlen(os_type);
+    uint8_t *body = (uint8_t *)malloc(blen);
+    if (!body) return -1;
+    int pos = 0;
+    memcpy(body + pos, hostname, strlen(hostname)); pos += strlen(hostname);
+    body[pos++] = '\n';
+    memcpy(body + pos, username, strlen(username)); pos += strlen(username);
+    body[pos++] = '\n';
+    memcpy(body + pos, os_type, strlen(os_type));
+    int rc = transport_send_frame("IDENT", body, blen);
+    free(body);
+    return rc;
+}
+
+char *transport_poll_cmd(void) {
+    if (g_sock < 0) return NULL;
+
+    struct pollfd pfd = { .fd = g_sock, .events = POLLIN };
+    int pr = poll(&pfd, 1, POLL_TIMEOUT_MS);
+    if (pr <= 0) return NULL;
+    if (!(pfd.revents & POLLIN)) return NULL;
+
+    char buf[2048];
+    int buf_pos = 0;
+
+    while (buf_pos < (int)sizeof(buf) - 1) {
+        uint8_t byte;
+        int n = recv(g_sock, &byte, 1, 0);
+        if (n <= 0) {
+            transport_close();
+            return NULL;
+        }
+        xor_apply(&byte, 1, &g_recv_pos);
+        buf[buf_pos++] = (char)byte;
+        buf[buf_pos] = '\0';
+
+        if (buf_pos >= 11) {
+            char *end = strstr(buf, ">>>\n");
+            char *start = strstr(buf, "<<<CMD:");
+            if (end && start) {
+                char *cmd_start = start + 7;
+                *end = '\0';
+                char *result = strdup(cmd_start);
+                return result;
+            }
+        }
+
+        struct pollfd pfd2 = { .fd = g_sock, .events = POLLIN };
+        if (poll(&pfd2, 1, 50) <= 0) break;
+    }
+    return NULL;
+}

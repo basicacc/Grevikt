@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AIDs the phone answers as a card. Payment AIDs stay first so a terminal
+     selects us before it falls back to another app. -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/nfc_relay_desc"
+    android:requireDeviceUnlock="false">
+    <aid-group android:description="@string/nfc_relay_desc" android:category="payment">
+        <aid-filter android:name="A0000000041010" />
+        <aid-filter android:name="A0000000031010" />
+        <aid-filter android:name="A00000002501" />
+        <aid-filter android:name="325041592E5359532E4444463031" />
+    </aid-group>
+</host-apdu-service>

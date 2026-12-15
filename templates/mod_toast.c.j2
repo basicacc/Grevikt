@@ -1,0 +1,154 @@
+#include "mod_toast.h"
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+
+#ifdef _WIN32
+#include <windows.h>
+
+static const char _b64c[64] = {
+    'A','B','C','D','E','F','G','H','I','J','K','L','M',
+    'N','O','P','Q','R','S','T','U','V','W','X','Y','Z',
+    'a','b','c','d','e','f','g','h','i','j','k','l','m',
+    'n','o','p','q','r','s','t','u','v','w','x','y','z',
+    '0','1','2','3','4','5','6','7','8','9','+','/'
+};
+
+static int _ps_b64(const char *src, char *out, int outmax) {
+    int slen = (int)strlen(src);
+    unsigned char *u16 = (unsigned char *)malloc((size_t)(slen * 2 + 2));
+    if (!u16) return 0;
+    int ulen = 0;
+    for (int i = 0; i < slen; i++) { u16[ulen++] = (unsigned char)src[i]; u16[ulen++] = 0; }
+    int j = 0;
+    for (int i = 0; i < ulen && j + 4 < outmax; i += 3) {
+        unsigned int v = (unsigned int)u16[i] << 16;
+        if (i + 1 < ulen) v |= (unsigned int)u16[i+1] << 8;
+        if (i + 2 < ulen) v |= (unsigned int)u16[i+2];
+        out[j++] = _b64c[(v>>18)&63];
+        out[j++] = _b64c[(v>>12)&63];
+        out[j++] = (i+1<ulen) ? _b64c[(v>>6)&63] : '=';
+        out[j++] = (i+2<ulen) ? _b64c[v&63]      : '=';
+    }
+    out[j] = '\0';
+    free(u16);
+    return j;
+}
+
+static void _xml_esc(const char *in, char *out, int max) {
+    int j = 0;
+    for (int i = 0; in[i] && j + 7 < max; i++) {
+        switch (in[i]) {
+            case '<':  memcpy(out+j,"&lt;",4);   j+=4; break;
+            case '>':  memcpy(out+j,"&gt;",4);   j+=4; break;
+            case '&':  memcpy(out+j,"&amp;",5);  j+=5; break;
+            case '"':  memcpy(out+j,"&quot;",6); j+=6; break;
+            case '\'': memcpy(out+j,"&#39;",5);  j+=5; break;
+            default:   out[j++] = in[i];               break;
+        }
+    }
+    out[j] = '\0';
+}
+
+static void _ps_sq(const char *in, char *out, int max) {
+    int j = 0;
+    for (int i = 0; in[i] && j + 2 < max; i++) {
+        if (in[i] == '\'') { out[j++] = '\''; out[j++] = '\''; }
+        else out[j++] = in[i];
+    }
+    out[j] = '\0';
+}
+
+void mod_toast_trigger(const char *arg) {
+    if (!arg || !arg[0]) return;
+
+    char fields[5][256];
+    memset(fields, 0, sizeof(fields));
+    const char *p = arg;
+    for (int i = 0; i < 5; i++) {
+        const char *sep = strstr(p, "||");
+        int len = sep ? (int)(sep - p) : (int)strlen(p);
+        if (len > 255) len = 255;
+        memcpy(fields[i], p, (size_t)len);
+        fields[i][len] = '\0';
+        if (!sep) break;
+        p = sep + 2;
+    }
+
+    const char *aumid    = fields[0][0] ? fields[0] : "MSEdge";
+    const char *title    = fields[1][0] ? fields[1] : "Notification";
+    const char *body     = fields[2];
+    const char *btn_text = fields[3];
+    const char *btn_url  = fields[4];
+
+    char et[512], eb[1024], ebt[256], ebu[512];
+    _xml_esc(title,    et,  sizeof(et));
+    _xml_esc(body,     eb,  sizeof(eb));
+    _xml_esc(btn_text, ebt, sizeof(ebt));
+    _xml_esc(btn_url,  ebu, sizeof(ebu));
+
+    char xml[2048];
+    if (btn_text[0] && btn_url[0]) {
+        _snprintf(xml, sizeof(xml), "<toast><visual><binding template=\"ToastGeneric\"><text>%s</text><text>%s</text></binding></visual><actions><action content=\"%s\" activationType=\"protocol\" arguments=\"%s\"/></actions></toast>", et, eb, ebt, ebu);
+    } else {
+        _snprintf(xml, sizeof(xml), "<toast><visual><binding template=\"ToastGeneric\"><text>%s</text><text>%s</text></binding></visual></toast>", et, eb);
+    }
+
+    char ps_xml[2200], ps_aumid[320];
+    _ps_sq(xml,   ps_xml,   sizeof(ps_xml));
+    _ps_sq(aumid, ps_aumid, sizeof(ps_aumid));
+
+    char *ps = (char *)malloc(5120);
+    if (!ps) return;
+
+    _snprintf(ps, 5120, "Add-Type -AssemblyName System.Runtime.WindowsRuntime;[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];[void][Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime];$a='%s';$x='%s';$rk='HKCU:\\Software\\Classes\\AppUserModelId\\'+$a;if(!(Test-Path $rk)){New-Item -Path $rk -Force|Out-Null};$d=New-Object Windows.Data.Xml.Dom.XmlDocument;$d.LoadXml($x);$t=[Windows.UI.Notifications.ToastNotification]::new($d);$n=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($a);$n.Show($t)", ps_aumid, ps_xml);
+
+    char *b64 = (char *)malloc(8192);
+    if (!b64) { free(ps); return; }
+    if (!_ps_b64(ps, b64, 8192)) { free(ps); free(b64); return; }
+    free(ps);
+
+    int b64len = (int)strlen(b64);
+    wchar_t *cmdline = (wchar_t *)malloc((size_t)(b64len + 128) * sizeof(wchar_t));
+    if (!cmdline) { free(b64); return; }
+
+    wchar_t *b64w = (wchar_t *)malloc((size_t)(b64len + 1) * sizeof(wchar_t));
+    if (!b64w) { free(b64); free(cmdline); return; }
+    for (int i = 0; i <= b64len; i++) b64w[i] = (wchar_t)(unsigned char)b64[i];
+    free(b64);
+
+    static const wchar_t prefix[] =
+        L"powershell.exe -WindowStyle Hidden -NonInteractive "
+        L"-ExecutionPolicy Bypass -EncodedCommand ";
+    int pfx = (int)(sizeof(prefix)/sizeof(wchar_t)) - 1;
+    memcpy(cmdline, prefix, pfx * sizeof(wchar_t));
+    memcpy(cmdline + pfx, b64w, (size_t)(b64len + 1) * sizeof(wchar_t));
+    free(b64w);
+
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(si));
+    memset(&pi, 0, sizeof(pi));
+    si.cb        = sizeof(si);
+    si.dwFlags   = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+
+    if (CreateProcessW(NULL, cmdline, NULL, NULL, FALSE,
+                       CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+                       NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 15000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    free(cmdline);
+}
+
+#endif 
+
+int  mod_toast_init(void)                       { return 0; }
+void mod_toast_cleanup(void)                    { }
+int  mod_toast_tick(const char *h, int p)       { (void)h; (void)p; return 0; }
+
+#ifndef _WIN32
+void mod_toast_trigger(const char *arg)         { (void)arg; }
+#endif

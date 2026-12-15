@@ -1,0 +1,45 @@
+#ifndef IPC_PIPE_H
+#define IPC_PIPE_H
+
+#ifdef _WIN32
+#ifndef _WINSOCK2API_
+#include <winsock2.h>
+#endif
+#ifndef _WINDOWS_
+#include <windows.h>
+#endif
+
+typedef struct {
+    HANDLE hPipe;
+    char   name[128];
+    int    is_server;
+} ipc_pipe_t;
+
+#else
+
+typedef struct {
+    int  fd;
+    char path[128];
+    int  listen_fd;
+    int  is_server;
+} ipc_pipe_t;
+
+#endif
+
+typedef struct {
+    int xor_encrypt;
+    unsigned char xor_key[32];
+    int xor_key_len;
+} ipc_pipe_opts;
+
+#define IPC_PIPE_OPTS_DEFAULT { 0, {0}, 0 }
+
+int  ipc_pipe_create(ipc_pipe_t *p, const char *name, const ipc_pipe_opts *opts);
+int  ipc_pipe_accept(ipc_pipe_t *p);
+int  ipc_pipe_connect(ipc_pipe_t *p, const char *name, const ipc_pipe_opts *opts);
+int  ipc_pipe_read(ipc_pipe_t *p, void *buf, int buf_len, const ipc_pipe_opts *opts);
+int  ipc_pipe_write(ipc_pipe_t *p, const void *data, int data_len, const ipc_pipe_opts *opts);
+void ipc_pipe_close(ipc_pipe_t *p);
+void ipc_pipe_gen_name(char *out, int out_len);
+
+#endif

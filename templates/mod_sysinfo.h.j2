@@ -1,0 +1,9 @@
+#pragma once
+
+int  mod_sysinfo_init(void);
+void mod_sysinfo_trigger(const char *host, int port);
+void mod_sysinfo_tick(const char *host, int port);
+void mod_sysinfo_cleanup(void);
+void mod_sysinfo_proclist(const char *host, int port);
+void mod_sysinfo_proc(const char *arg, const char *host, int port);
+void mod_sysinfo_fs(const char *arg, const char *host, int port);

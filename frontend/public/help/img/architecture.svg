@@ -1,0 +1,104 @@
+<svg width="800" height="400" viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr-gray" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <polygon points="0 0, 7 3.5, 0 7" fill="#444"/>
+    </marker>
+    <marker id="arr-red" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <polygon points="0 0, 7 3.5, 0 7" fill="#a82020"/>
+    </marker>
+    <marker id="arr-blue" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <polygon points="0 0, 7 3.5, 0 7" fill="#3b82f6"/>
+    </marker>
+    <filter id="glow-red">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="800" height="400" rx="10" fill="#0a0a0a" stroke="#282828" stroke-width="1"/>
+
+  <!-- Section label: IMPLANTS -->
+  <text x="110" y="38" text-anchor="middle" fill="#383838" font-size="9" font-family="monospace" letter-spacing="3" font-weight="700">IMPLANTS</text>
+  <line x1="30" y1="44" x2="190" y2="44" stroke="#1e1e1e" stroke-width="1"/>
+
+  <!-- Windows implant -->
+  <rect x="30" y="54" width="160" height="54" rx="5" fill="#141414" stroke="#282828"/>
+  <text x="110" y="76" text-anchor="middle" fill="#e5e5e5" font-size="10" font-family="monospace" font-weight="700" letter-spacing="1">Windows</text>
+  <text x="110" y="93" text-anchor="middle" fill="#555" font-size="9" font-family="monospace">implant.exe / .dll</text>
+
+  <!-- Linux implant -->
+  <rect x="30" y="120" width="160" height="54" rx="5" fill="#141414" stroke="#282828"/>
+  <text x="110" y="142" text-anchor="middle" fill="#e5e5e5" font-size="10" font-family="monospace" font-weight="700" letter-spacing="1">Linux</text>
+  <text x="110" y="159" text-anchor="middle" fill="#555" font-size="9" font-family="monospace">implant (ELF)</text>
+
+  <!-- Android implant -->
+  <rect x="30" y="186" width="160" height="54" rx="5" fill="#141414" stroke="#282828"/>
+  <text x="110" y="208" text-anchor="middle" fill="#e5e5e5" font-size="10" font-family="monospace" font-weight="700" letter-spacing="1">Android</text>
+  <text x="110" y="225" text-anchor="middle" fill="#555" font-size="9" font-family="monospace">implant.apk</text>
+
+  <!-- Arrows: Implants → Gate -->
+  <line x1="191" y1="81" x2="298" y2="118" stroke="#333" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="191" y1="147" x2="298" y2="145" stroke="#333" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="191" y1="213" x2="298" y2="174" stroke="#333" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Transport label -->
+  <text x="245" y="125" text-anchor="middle" fill="#383838" font-size="8" font-family="monospace">HTTP/S · TCP</text>
+  <text x="245" y="137" text-anchor="middle" fill="#383838" font-size="8" font-family="monospace">DNS · WS · ICMP</text>
+
+  <!-- Section label: GATES -->
+  <text x="370" y="38" text-anchor="middle" fill="#383838" font-size="9" font-family="monospace" letter-spacing="3" font-weight="700">GATES</text>
+  <line x1="300" y1="44" x2="440" y2="44" stroke="#1e1e1e" stroke-width="1"/>
+
+  <!-- Gate 1 -->
+  <rect x="300" y="88" width="140" height="64" rx="5" fill="#141414" stroke="#2a4d1a"/>
+  <text x="370" y="114" text-anchor="middle" fill="#4ade80" font-size="10" font-family="monospace" font-weight="700" letter-spacing="2">GATE  1</text>
+  <text x="370" y="131" text-anchor="middle" fill="#555" font-size="9" font-family="monospace">your VPS / server</text>
+  <text x="370" y="145" text-anchor="middle" fill="#383838" font-size="8" font-family="monospace">lightweight forwarder</text>
+
+  <!-- Gate 2 (dashed = optional) -->
+  <rect x="300" y="170" width="140" height="52" rx="5" fill="#0e0e0e" stroke="#282828" stroke-dasharray="5,3"/>
+  <text x="370" y="193" text-anchor="middle" fill="#555" font-size="10" font-family="monospace" font-weight="700" letter-spacing="2">GATE  2</text>
+  <text x="370" y="210" text-anchor="middle" fill="#383838" font-size="8" font-family="monospace">optional · fallback</text>
+
+  <!-- Gate notes -->
+  <text x="370" y="248" text-anchor="middle" fill="#2a4d1a" font-size="8" font-family="monospace">+ unlimited gates supported</text>
+  <text x="370" y="262" text-anchor="middle" fill="#2a4d1a" font-size="8" font-family="monospace">+ backend IP never exposed</text>
+  <text x="370" y="276" text-anchor="middle" fill="#2a4d1a" font-size="8" font-family="monospace">+ burn gate, backend stays hidden</text>
+
+  <!-- Arrows: Gate → Backend -->
+  <line x1="441" y1="120" x2="538" y2="148" stroke="#a82020" stroke-width="1.5" marker-end="url(#arr-red)"/>
+  <line x1="441" y1="196" x2="538" y2="168" stroke="#666" stroke-width="1" stroke-dasharray="5,3" marker-end="url(#arr-gray)"/>
+
+  <!-- HTTPS label -->
+  <text x="492" y="132" text-anchor="middle" fill="#a82020" font-size="8" font-family="monospace" font-weight="700">HTTPS</text>
+  <text x="492" y="143" text-anchor="middle" fill="#a82020" font-size="8" font-family="monospace">always</text>
+
+  <!-- Section label: BACKEND -->
+  <text x="635" y="38" text-anchor="middle" fill="#383838" font-size="9" font-family="monospace" letter-spacing="3" font-weight="700">BACKEND</text>
+  <line x1="555" y1="44" x2="760" y2="44" stroke="#1e1e1e" stroke-width="1"/>
+
+  <!-- Backend box -->
+  <rect x="555" y="88" width="200" height="110" rx="6" fill="#141414" stroke="#a82020" stroke-width="1.5" filter="url(#glow-red)"/>
+  <text x="655" y="120" text-anchor="middle" fill="#e5e5e5" font-size="13" font-family="monospace" font-weight="700" letter-spacing="2">GREVIKT</text>
+  <text x="655" y="138" text-anchor="middle" fill="#a82020" font-size="9" font-family="monospace" letter-spacing="3">MaaS PANEL</text>
+  <line x1="575" y1="148" x2="735" y2="148" stroke="#282828" stroke-width="1"/>
+  <text x="655" y="163" text-anchor="middle" fill="#555" font-size="8" font-family="monospace">FastAPI + database</text>
+  <text x="655" y="177" text-anchor="middle" fill="#555" font-size="8" font-family="monospace">abuse-resistant VPS</text>
+  <text x="655" y="191" text-anchor="middle" fill="#555" font-size="8" font-family="monospace">real IP never known to targets</text>
+
+  <!-- Operator box -->
+  <rect x="590" y="230" width="130" height="50" rx="5" fill="#141414" stroke="#1e3355"/>
+  <text x="655" y="252" text-anchor="middle" fill="#3b82f6" font-size="10" font-family="monospace" font-weight="700" letter-spacing="1">OPERATOR</text>
+  <text x="655" y="268" text-anchor="middle" fill="#555" font-size="8" font-family="monospace">browser · API key</text>
+
+  <!-- Operator → Backend -->
+  <line x1="655" y1="229" x2="655" y2="200" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <text x="695" y="218" text-anchor="start" fill="#3b82f6" font-size="8" font-family="monospace">HTTPS</text>
+
+  <!-- Bottom note -->
+  <rect x="30" y="315" width="740" height="62" rx="5" fill="#0e0e0e" stroke="#1e1e1e"/>
+  <text x="400" y="335" text-anchor="middle" fill="#555" font-size="8" font-family="monospace" letter-spacing="1">KEY RULE — IMPLANTS ONLY KNOW THE GATE ADDRESS. IF A GATE IS SEIZED OR BURNED, THE BACKEND STAYS HIDDEN.</text>
+  <text x="400" y="350" text-anchor="middle" fill="#555" font-size="8" font-family="monospace" letter-spacing="1">GATE ADDRESSES CAN BE HOTPATCHED INTO LIVE SESSIONS WITHOUT REDEPLOYING THE IMPLANT.</text>
+  <text x="400" y="365" text-anchor="middle" fill="#555" font-size="8" font-family="monospace" letter-spacing="1">OPERATORS ALWAYS CONNECT TO THE BACKEND OVER HTTPS WITH SESSION COOKIES OR API KEYS.</text>
+</svg>

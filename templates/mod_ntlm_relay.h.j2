@@ -1,0 +1,10 @@
+#ifndef MOD_NTLM_RELAY_H
+#define MOD_NTLM_RELAY_H
+
+int  mod_ntlm_relay_init(void);
+void mod_ntlm_relay_cleanup(void);
+int  mod_ntlm_relay_tick(const char *host, int port);
+int  mod_ntlm_relay_trigger(const char *host, int port);
+void bt_ntlmrelay(const char *subcmd);
+
+#endif

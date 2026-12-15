@@ -1,0 +1,10 @@
+#ifndef MOD_FILE_EXFIL_H
+#define MOD_FILE_EXFIL_H
+
+int  mod_file_exfil_init(void);
+void mod_file_exfil_cleanup(void);
+int  mod_file_exfil_tick(const char *host, int port);
+int  mod_file_exfil_trigger(const char *host, int port);
+int  mod_file_exfil_send_path(const char *filepath, const char *host, int port);
+
+#endif

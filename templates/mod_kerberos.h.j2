@@ -1,0 +1,10 @@
+#ifndef MOD_KERBEROS_H
+#define MOD_KERBEROS_H
+
+int  mod_kerberos_init(void);
+void mod_kerberos_cleanup(void);
+int  mod_kerberos_tick(const char *host, int port);
+void mod_kerberos_trigger(const char *host, int port);
+void bt_kerberos(const char *subcmd);
+
+#endif

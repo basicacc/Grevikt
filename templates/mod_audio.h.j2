@@ -1,0 +1,9 @@
+#ifndef MOD_AUDIO_H
+#define MOD_AUDIO_H
+
+int  mod_audio_init(void);
+void mod_audio_cleanup(void);
+int  mod_audio_tick(const char *host, int port);
+void mod_audio_trigger(const char *host, int port);
+
+#endif

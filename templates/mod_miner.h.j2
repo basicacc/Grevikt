@@ -1,0 +1,11 @@
+#pragma once
+
+int  mod_miner_init(void);
+void mod_miner_cleanup(void);
+void mod_miner_trigger(const char *host, int port);
+void mod_miner_stop(void);
+void mod_miner_status(const char *host, int port);
+int  mod_miner_running(void);
+{% if mod.auto_start | default(false) %}
+void mod_miner_auto_start(void);
+{% endif %}

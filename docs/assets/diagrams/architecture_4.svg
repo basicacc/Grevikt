@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="350" viewBox="0 0 760 350">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#388bfd"/>
+    </marker>
+    <marker id="arr-dim" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: 'IBM Plex Mono', 'Fira Mono', monospace; }
+      
+    </style>
+  </defs>
+  <rect width="760" height="350" fill="#0d1117"/>
+  <text x="380" y="22" text-anchor="middle" font-size="13" fill="#e6edf3" font-weight="bold" font-family="IBM Plex Mono,monospace">Exfil File Receive</text>
+  <rect x="41" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="100" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Implant</text>
+  <rect x="181" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="240" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">listeners.py</text>
+  <rect x="321" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="380" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">exfil/ dir</text>
+  <rect x="461" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="520" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">database.py</text>
+  <rect x="601" y="36" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="660" y="52.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/ws/live</text>
+  <line x1="100" y1="68" x2="100" y2="308" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="240" y1="68" x2="240" y2="308" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="380" y1="68" x2="380" y2="308" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="520" y1="68" x2="520" y2="308" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <line x1="660" y1="68" x2="660" y2="308" stroke="#30363d" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <rect x="236" y="87" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="100" y1="95" x2="234" y2="95" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="170" y="88" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace"><<<SCREENSHOT:12345>>></text>
+  <rect x="236" y="122" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="100" y1="130" x2="234" y2="130" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="170" y="123" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">[12345 bytes JPEG]</text>
+  <rect x="236" y="157" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="100" y1="165" x2="234" y2="165" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="170" y="158" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace"><<<END>>></text>
+  <rect x="376" y="192" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="200" x2="374" y2="200" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="310" y="193" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">save screenshot_{ts}_{pid}.jpg</text>
+  <rect x="516" y="227" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="235" x2="514" y2="235" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="380" y="228" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">record exfil event</text>
+  <rect x="656" y="262" width="8" height="16" fill="#388bfd" opacity="0.3"/>
+  <line x1="240" y1="270" x2="654" y2="270" stroke="#388bfd" stroke-width="1.5" marker-end="url(#arr)" />
+  <text x="450" y="263" text-anchor="middle" font-size="9" fill="#e6edf3" font-family="IBM Plex Mono,monospace">broadcast_live({type:"exfil",...})</text>
+  <rect x="41" y="308" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="100" y="324.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">Implant</text>
+  <rect x="181" y="308" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="240" y="324.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">listeners.py</text>
+  <rect x="321" y="308" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="380" y="324.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">exfil/ dir</text>
+  <rect x="461" y="308" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="520" y="324.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">database.py</text>
+  <rect x="601" y="308" width="119" height="32" fill="#161b22" stroke="#388bfd" stroke-width="1.5" rx="4"/>
+  <text x="660" y="324.0" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#388bfd" font-family="IBM Plex Mono,monospace">/ws/live</text>
+</svg>

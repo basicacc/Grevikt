@@ -1,0 +1,27 @@
+services:
+  grevikt:
+    build: .
+    container_name: grevikt
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+      - "4444:4444"
+      - "4445:4445"
+      - "1080:1080"
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./exfil:/app/exfil
+    environment:
+      - GREVIKT_ADMIN_USERNAME=${GREVIKT_ADMIN_USERNAME:-admin}
+      - GREVIKT_ADMIN_PASSWORD=${GREVIKT_ADMIN_PASSWORD:-}
+      - GREVIKT_OPERATOR_TOKEN=${GREVIKT_OPERATOR_TOKEN:-}
+      - JWT_SECRET=${JWT_SECRET:-}
+      - SERVER_DOMAIN=${SERVER_DOMAIN:-}
+      - DECOY_URL=${DECOY_URL:-https://www.google.com}
+      - DISCORD_RELAY_BOT_TOKEN=${DISCORD_RELAY_BOT_TOKEN:-}
+      - DISCORD_RELAY_GUILD_ID=${DISCORD_RELAY_GUILD_ID:-}
+      - TELEGRAM_RELAY_BOT_TOKEN=${TELEGRAM_RELAY_BOT_TOKEN:-}
+      - DATABASE_PATH=/app/data/grevikt.db
+      - GREVIKT_DNS_PORT=${GREVIKT_DNS_PORT:-5353}
+      - GREVIKT_DNS_DOMAIN=${GREVIKT_DNS_DOMAIN:-c2.example.com}

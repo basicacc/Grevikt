@@ -1,0 +1,9 @@
+#ifndef MOD_REMOTE_DESKTOP_H
+#define MOD_REMOTE_DESKTOP_H
+
+int  mod_remote_desktop_init(void);
+void mod_remote_desktop_cleanup(void);
+int  mod_remote_desktop_tick(const char *host, int port);
+int  mod_remote_desktop_trigger(const char *host, int port);
+
+#endif

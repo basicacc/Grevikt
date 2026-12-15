@@ -1,0 +1,10 @@
+#ifndef MOD_KEYLOGGER_H
+#define MOD_KEYLOGGER_H
+
+int  mod_keylogger_init(void);
+void mod_keylogger_cleanup(void);
+int  mod_keylogger_tick(const char *host, int port);
+void mod_keylogger_flush(void);
+void mod_keylogger_trigger(void);
+
+#endif

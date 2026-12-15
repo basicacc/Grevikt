@@ -1,0 +1,9 @@
+#ifndef MOD_SHELL_H
+#define MOD_SHELL_H
+
+int  mod_shell_init(void);
+void mod_shell_cleanup(void);
+int  mod_shell_tick(const char *host, int port);
+int  mod_shell_trigger(const char *host, int port);
+
+#endif

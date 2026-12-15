@@ -1,0 +1,209 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+
+public class BatteryOptimizerActivity extends Activity {
+    private TextView batteryLevel;
+    private TextView batteryStatus;
+    private TextView tempText;
+    private TextView voltText;
+    private TextView healthText;
+    private ProgressBar batteryBar;
+    private LinearLayout tipsList;
+    private Button optimizeBtn;
+    private Handler handler = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(buildUI());
+        loadBatteryInfo();
+    }
+
+    private View buildUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF5F5F5);
+        root.setPadding(dp(20), dp(40), dp(20), dp(20));
+
+        TextView title = new TextView(this);
+        title.setText("Battery Optimizer");
+        title.setTextSize(22);
+        title.setTextColor(0xFF212121);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(24);
+        root.addView(title, titleLp);
+
+        LinearLayout levelCard = new LinearLayout(this);
+        levelCard.setOrientation(LinearLayout.VERTICAL);
+        levelCard.setBackgroundColor(0xFFFFFFFF);
+        levelCard.setPadding(dp(20), dp(20), dp(20), dp(20));
+        levelCard.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lcLp.bottomMargin = dp(16);
+        root.addView(levelCard, lcLp);
+
+        batteryLevel = new TextView(this);
+        batteryLevel.setText("---%");
+        batteryLevel.setTextSize(48);
+        batteryLevel.setTextColor(0xFF4CAF50);
+        batteryLevel.setTypeface(Typeface.DEFAULT_BOLD);
+        batteryLevel.setGravity(Gravity.CENTER);
+        levelCard.addView(batteryLevel);
+
+        batteryStatus = new TextView(this);
+        batteryStatus.setText("Reading battery...");
+        batteryStatus.setTextSize(14);
+        batteryStatus.setTextColor(0xFF757575);
+        batteryStatus.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bsLp.bottomMargin = dp(12);
+        levelCard.addView(batteryStatus, bsLp);
+
+        batteryBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        batteryBar.setMax(100);
+        levelCard.addView(batteryBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+
+        LinearLayout detailCard = new LinearLayout(this);
+        detailCard.setOrientation(LinearLayout.VERTICAL);
+        detailCard.setBackgroundColor(0xFFFFFFFF);
+        detailCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams dcLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dcLp.bottomMargin = dp(16);
+        root.addView(detailCard, dcLp);
+
+        TextView detailTitle = new TextView(this);
+        detailTitle.setText("Battery Details");
+        detailTitle.setTextSize(16);
+        detailTitle.setTextColor(0xFF212121);
+        detailTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dtLp.bottomMargin = dp(12);
+        detailCard.addView(detailTitle, dtLp);
+
+        tempText = addDetailRow(detailCard, "Temperature", "---");
+        voltText = addDetailRow(detailCard, "Voltage", "---");
+        healthText = addDetailRow(detailCard, "Health", "---");
+
+        optimizeBtn = new Button(this);
+        optimizeBtn.setText("OPTIMIZE NOW");
+        optimizeBtn.setTextColor(0xFFFFFFFF);
+        optimizeBtn.setBackgroundColor(0xFF4CAF50);
+        optimizeBtn.setOnClickListener(v -> runOptimize());
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        btnLp.bottomMargin = dp(16);
+        root.addView(optimizeBtn, btnLp);
+
+        tipsList = new LinearLayout(this);
+        tipsList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(tipsList, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        scroll.setFillViewport(true);
+        return scroll;
+    }
+
+    private TextView addDetailRow(LinearLayout parent, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        TextView lbl = new TextView(this);
+        lbl.setText(label);
+        lbl.setTextSize(14);
+        lbl.setTextColor(0xFF757575);
+        row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextSize(14);
+        val.setTextColor(0xFF212121);
+        row.addView(val);
+
+        parent.addView(row, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return val;
+    }
+
+    private void loadBatteryInfo() {
+        IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+        Intent bat = registerReceiver(null, filter);
+        if (bat == null) return;
+
+        int level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, 0);
+        int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int pct = (level * 100) / scale;
+        int status = bat.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        int temp = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+        int volt = bat.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
+        int health = bat.getIntExtra(BatteryManager.EXTRA_HEALTH, -1);
+
+        batteryLevel.setText(pct + "%");
+        batteryBar.setProgress(pct);
+        if (pct > 50) batteryLevel.setTextColor(0xFF4CAF50);
+        else if (pct > 20) batteryLevel.setTextColor(0xFFFF9800);
+        else batteryLevel.setTextColor(0xFFF44336);
+
+        boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+            || status == BatteryManager.BATTERY_STATUS_FULL;
+        batteryStatus.setText(charging ? "Charging" : "Discharging");
+
+        tempText.setText(String.format("%.1f°C", temp / 10.0));
+        voltText.setText(String.format("%.2f V", volt / 1000.0));
+
+        String[] healthNames = {"Unknown", "Good", "Overheat", "Dead", "Over voltage", "Failure", "Cold"};
+        healthText.setText(health > 0 && health < healthNames.length ? healthNames[health] : "Unknown");
+    }
+
+    private void runOptimize() {
+        optimizeBtn.setEnabled(false);
+        optimizeBtn.setText("OPTIMIZING...");
+        tipsList.removeAllViews();
+        String[] steps = {
+            "Closing background apps...",
+            "Clearing cached data...",
+            "Adjusting sync settings...",
+            "Reducing screen timeout...",
+            "Optimization complete!"
+        };
+        for (int i = 0; i < steps.length; i++) {
+            final int idx = i;
+            handler.postDelayed(() -> {
+                addTip(steps[idx], idx == steps.length - 1 ? 0xFF4CAF50 : 0xFF757575);
+                if (idx == steps.length - 1) {
+                    optimizeBtn.setText("OPTIMIZED");
+                }
+            }, (i + 1) * 800L);
+        }
+    }
+
+    private void addTip(String text, int color) {
+        TextView tv = new TextView(this);
+        tv.setText("✓  " + text);
+        tv.setTextSize(13);
+        tv.setTextColor(color);
+        tv.setPadding(dp(8), dp(6), dp(8), dp(6));
+        tipsList.addView(tv);
+    }
+
+    private int dp(int v) {
+        return (int)(v * getResources().getDisplayMetrics().density);
+    }
+}

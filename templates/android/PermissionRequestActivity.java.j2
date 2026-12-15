@@ -1,0 +1,59 @@
+package {{ config.android.package | default('com.android.system.manager') }};
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+
+public class PermissionRequestActivity extends Activity {
+
+    private static final int RC = 0x50;
+    private String permission;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        permission = getIntent().getStringExtra("perm");
+        String rationale = getIntent().getStringExtra("rationale");
+
+        if (permission == null || permission.isEmpty()) {
+            finish();
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            finish();
+            return;
+        }
+
+        if (rationale != null && !rationale.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+            && shouldShowRequestPermissionRationale(permission)) {
+            new AlertDialog.Builder(this)
+                .setTitle("Permission Required")
+                .setMessage(rationale)
+                .setPositiveButton("Allow", (d, w) -> doRequest())
+                .setNegativeButton("Later", (d, w) -> finish())
+                .setCancelable(false)
+                .show();
+        } else {
+            doRequest();
+        }
+    }
+
+    private void doRequest() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(new String[]{permission}, RC);
+        } else {
+            finish();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        finish();
+    }
+}
