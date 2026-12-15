@@ -29,7 +29,7 @@ from backend.auth import create_access_token, hash_password  # noqa: E402
 SKIP = {
     "/api/exploit/creds", "/api/exploit/vulns", "/api/build/scan",
     "/api/email/test", "/api/relay/test", "/api/admin/msf/test",
-    "/api/admin/server/drain", "/api/admin/server/restart",
+    "/api/admin/server/drain", "/api/admin/server/restart", "/api/admin/server/stop",
     "/api/admin/emergency/kill_all", "/api/admin/msf/restart",
     # These run compilers or packet tools in the event loop, so they block it.
     "/api/build", "/api/trojan/analyze", "/api/trojan/upload",
