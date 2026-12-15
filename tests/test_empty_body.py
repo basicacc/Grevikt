@@ -35,7 +35,7 @@ SKIP = {
     "/api/build", "/api/trojan/analyze", "/api/trojan/upload",
     "/api/android/donor/upload", "/api/supplychain/generate",
     "/api/relay/generate", "/api/badusb/generate", "/api/badusb/flash",
-    "/api/badusb/host", "/api/covirt/setup", "/api/stage/compile-loader",
+    "/api/badusb/host", "/api/covirt/setup", "/api/ollvm/setup", "/api/stage/compile-loader",
 }
 
 # Whole areas that compile, flash hardware or start external services. A body
