@@ -126,8 +126,11 @@ async def create_license_manual(request: Request):
         return JSONResponse({"error": "License creation rate limit exceeded"}, 429)
     body = await request_json(request)
     from ...license import canonical_tier
+    raw_tier = (body.get("tier") or "").strip()
+    if not raw_tier:
+        return JSONResponse({"error": "tier is required"}, 400)
     try:
-        tier = canonical_tier(body.get("tier"))
+        tier = canonical_tier(raw_tier)
     except ValueError:
         return JSONResponse({"error": f"Unknown tier '{body.get('tier')}'"}, 400)
     template = (body.get("template") or "").strip()
