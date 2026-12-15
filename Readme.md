@@ -1,6 +1,36 @@
+<div align="center">
+
 # Grevikt
 
+**Self-hosted command-and-control platform for security testing, red-team labs and adversary emulation.**
+
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Node](https://img.shields.io/badge/Node-20%2B-339933?logo=node.js&logoColor=white)
+![CI](https://github.com/basicacc/Grevikt/actions/workflows/ci.yml/badge.svg)
+
+<img src="screenshots/sessions.png" alt="Grevikt session view" width="100%">
+
+</div>
+
 Grevikt is a self-hosted command-and-control platform for security testing, red-team labs and adversary emulation. It has a web console, a multi-platform implant builder, several C2 transports and relays, and an offline exfil archive viewer.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="screenshots/build.png" alt="Implant builder"></td>
+    <td width="50%"><img src="screenshots/exploit.png" alt="Exploit and Metasploit console"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/admin.png" alt="Admin overview"></td>
+    <td width="50%"><img src="screenshots/api.png" alt="API explorer"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/docs.png" alt="In-app documentation"></td>
+    <td width="50%"><img src="screenshots/login.png" alt="Login screen"></td>
+  </tr>
+</table>
 
 ## Features
 
@@ -10,6 +40,9 @@ Grevikt is a self-hosted command-and-control platform for security testing, red-
 - Modules for shell, recon, process injection, persistence, keylogging, credential collection, screenshots, clipboard, audio, camera, file exfil, desktop streaming, privilege escalation, anti-forensics and more
 - Relay bots for Telegram and Discord, plus gate/tunnel support
 - Malleable HTTP profiles, payload encryption, obfuscation options and per-build signed command verification
+- Exploit and Metasploit integration with a tunnel over the C2 channel
+- Operations tools: campaigns, loot, timeline, exfil archive, schedules and playbooks
+- Admin controls: roles, licenses, invites, TOTP 2FA, audit logs, backups, notifications, kill switch and server config
 - Offline exfil viewer: `docs/grevikt-exfil-viewer.html` (single file, no network)
 - Docker, systemd and reverse-proxy deployment samples
 
@@ -23,7 +56,7 @@ Grevikt is a self-hosted command-and-control platform for security testing, red-
 ## Quick Start
 
 ```bash
-git clone <your-repo-url> grevikt
+git clone https://github.com/basicacc/Grevikt.git grevikt
 cd grevikt
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
@@ -116,6 +149,10 @@ Open `docs/grevikt-exfil-viewer.html` directly in a browser. It inlines all Java
 - `docs/05-implant-templates/` — implant templates
 - `docs/07-tools/` — tools and deployment
 - `frontend/public/help/` — in-app user guide
+
+## Credits
+
+Thanks to Toğrul Şirəliyev for development help and support.
 
 ## License
 
